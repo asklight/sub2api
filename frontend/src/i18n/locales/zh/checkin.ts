@@ -1,0 +1,22 @@
+export default {
+  title: '签到中心', description: '每日签到领取余额，记录你的每一天。',
+  adminTitle: '签到设置', adminDescription: '配置每日签到的奖励范围与运气签到规则。',
+  balance: '可用余额', streak: '连续签到', days: '{count} 天', concurrency: '并发额度',
+  daily: '每日签到', normal: '普通签到', luck: '运气签到', checked: '今日已签到', disabled: '签到暂未开放',
+  rewardRange: '普通签到奖励：{min} – {max}', multiplierRange: '运气签到倍率：{min}x – {max}x',
+  reset: '每天 00:00（北京时间）重置。两种签到每天只能选择一种，奖励自动计入余额。',
+  calendar: '签到日历', history: '最近签到记录', today: '今日签到', noToday: '今天还没有签到',
+  date: '日期', mode: '方式', reward: '余额变动', multiplier: '倍率', empty: '还没有签到记录，来领取第一份奖励吧。',
+  loading: '加载中…', retry: '重新加载', loadFailed: '签到信息加载失败', success: '签到成功，余额变动 {amount}',
+  actionFailed: '签到失败，请稍后重试', refreshFailed: '签到已完成，请刷新页面查看最新余额。',
+  confirmNormal: '确认普通签到', normalHint: '随机领取 {min} – {max}，直接存入可用余额。',
+  confirmLuck: '确认运气签到', bet: '参与金额（USD）', all: '使用全部可用余额',
+  luckHint: '结算金额 = 参与金额 × 随机倍率；余额变动 = 参与金额 ×（倍率 − 1）。倍率小于 1 时会扣减余额。',
+  luckRisk: '可能损失 {loss}，或获得 {gain}。确认后消耗今日签到机会。',
+  invalidBet: '请输入不小于 $0.01、且不超过可用余额的金额（最多两位小数）。',
+  confirm: '确认签到', cancel: '取消', save: '保存设置', saved: '签到设置已保存', saveFailed: '保存失败',
+  enableNormal: '开放普通签到', enableLuck: '开放运气签到', minReward: '最小奖励（USD）', maxReward: '最大奖励（USD）',
+  minMultiplier: '最小倍率', maxMultiplier: '最大倍率', configHint: '奖励支持 0–100 USD、倍率支持 0–10，最多两位小数。修改后对后续签到立即生效。',
+  invalidConfig: '请检查范围：最大值不得小于最小值，奖励限 0–100，倍率限 0–10，最多两位小数。',
+  weekdays: { d1: '一', d2: '二', d3: '三', d4: '四', d5: '五', d6: '六', d7: '日' }
+}

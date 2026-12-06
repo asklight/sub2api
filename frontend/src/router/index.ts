@@ -738,6 +738,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
 
+  {
+    path: '/checkin',
+    name: 'Checkin',
+    component: () => import('@/views/user/CheckinView.vue'),
+    meta: { requiresAuth: true, title: 'Check-in', titleKey: 'checkin.title', descriptionKey: 'checkin.description' }
+  },
+  {
+    path: '/admin/checkin',
+    name: 'CheckinSettings',
+    component: () => import('@/views/admin/CheckinSettingsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Check-in Settings', titleKey: 'checkin.adminTitle', descriptionKey: 'checkin.adminDescription' }
+  },
   // ==================== 404 Not Found ====================
   {
     path: '/:pathMatch(.*)*',

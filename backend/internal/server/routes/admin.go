@@ -34,6 +34,10 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
 		// 部署与运营合规确认
+		if h.Checkin != nil {
+			admin.GET("/checkin/settings", h.Checkin.GetConfig)
+			admin.PUT("/checkin/settings", h.Checkin.SaveConfig)
+		}
 		registerAdminComplianceRoutes(admin, h)
 
 		// 仪表盘

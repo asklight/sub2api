@@ -26,6 +26,13 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
 		// 用户接口
+		if h.Checkin != nil {
+			checkin := authenticated.Group("/checkin")
+			checkin.GET("/status", h.Checkin.Status)
+			checkin.GET("/calendar", h.Checkin.Calendar)
+			checkin.POST("", h.Checkin.Normal)
+			checkin.POST("/luck", h.Checkin.Luck)
+		}
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)

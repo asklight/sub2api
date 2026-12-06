@@ -1,0 +1,22 @@
+export default {
+  title: 'Daily Check-in', description: 'Claim daily credits and keep your streak going.',
+  adminTitle: 'Check-in Settings', adminDescription: 'Configure daily credit rewards and luck check-ins.',
+  balance: 'Available balance', streak: 'Current streak', days: '{count} days', concurrency: 'Concurrency',
+  daily: 'Daily check-in', normal: 'Normal check-in', luck: 'Luck check-in', checked: 'Checked in today', disabled: 'Check-ins are currently closed',
+  rewardRange: 'Normal reward: {min} – {max}', multiplierRange: 'Luck multiplier: {min}x – {max}x',
+  reset: 'Resets at 00:00 Beijing time. Choose one mode each day. Credits are applied to your balance.',
+  calendar: 'Check-in calendar', history: 'Recent check-ins', today: 'Today’s check-in', noToday: 'You have not checked in today',
+  date: 'Date', mode: 'Mode', reward: 'Balance change', multiplier: 'Multiplier', empty: 'No check-ins yet. Claim your first reward.',
+  loading: 'Loading…', retry: 'Retry', loadFailed: 'Could not load check-in information', success: 'Checked in. Balance change: {amount}',
+  actionFailed: 'Check-in failed. Please try again.', refreshFailed: 'Check-in completed. Refresh to see your updated balance.',
+  confirmNormal: 'Confirm normal check-in', normalHint: 'Claim a random reward between {min} and {max}, credited to your available balance.',
+  confirmLuck: 'Confirm luck check-in', bet: 'Stake (USD)', all: 'Use available balance',
+  luckHint: 'Settlement = stake × random multiplier. Balance change = stake × (multiplier − 1). A multiplier below 1 reduces your balance.',
+  luckRisk: 'You may lose {loss} or gain {gain}. Confirming uses today’s check-in.',
+  invalidBet: 'Enter at least $0.01, no more than your balance, with up to two decimal places.',
+  confirm: 'Confirm check-in', cancel: 'Cancel', save: 'Save settings', saved: 'Check-in settings saved', saveFailed: 'Save failed',
+  enableNormal: 'Enable normal check-in', enableLuck: 'Enable luck check-in', minReward: 'Minimum reward (USD)', maxReward: 'Maximum reward (USD)',
+  minMultiplier: 'Minimum multiplier', maxMultiplier: 'Maximum multiplier', configHint: 'Rewards: 0–100 USD. Multipliers: 0–10. Up to two decimal places. Changes apply to subsequent check-ins immediately.',
+  invalidConfig: 'Check the ranges: max must be at least min, rewards 0–100, multipliers 0–10, up to two decimal places.',
+  weekdays: { d1: 'Mon', d2: 'Tue', d3: 'Wed', d4: 'Thu', d5: 'Fri', d6: 'Sat', d7: 'Sun' }
+}
