@@ -7,7 +7,7 @@ export default {
   importTitle: '2. 导入客户端', importOpen: '在这条密钥右侧点击“使用”。',
   importChoose: '选择你使用的客户端（如 Codex、Claude Code）和操作系统。',
   importApply: '按照弹窗说明，复制或下载生成的配置，应用到客户端后重新打开客户端。',
-  ccSwitch: '使用 CC Switch 的用户，也可以直接点击密钥右侧的“导入 CC Switch”，在弹出的应用中确认导入并切换到该配置。',
+  ccSwitch: '使用 CC Switch 的用户，也可以点击密钥右侧的“导入 CC Switch”，按弹窗选择连接方式，再到 CC Switch 中确认导入并切换到该配置。',
   replayHint: '需要重看时，点击顶部的“接入指引”即可。',
   steps: {
     createKey: { title: '先创建一条密钥', description: '点击“创建密钥”，填写名称，选择需要的平台和可用分组后提交。创建完成后，在列表中找到这条密钥。' },

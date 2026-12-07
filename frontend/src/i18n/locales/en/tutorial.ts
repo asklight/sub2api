@@ -7,7 +7,7 @@ export default {
   importTitle: '2. Import into your client', importOpen: 'Click Use on the right of this key.',
   importChoose: 'Select your client, such as Codex or Claude Code, and your operating system.',
   importApply: 'Follow the dialog instructions to copy or download the generated configuration, apply it to your client, and restart the client.',
-  ccSwitch: 'For CC Switch, you can also click Import to CC Switch beside the key, confirm the import in the app, and switch to that configuration.',
+  ccSwitch: 'For CC Switch, click Import to CC Switch beside the key, choose the connection method when prompted, then confirm the import in CC Switch and switch to that configuration.',
   replayHint: 'Open Setup Guide in the header whenever you need a reminder.',
   steps: {
     createKey: { title: 'Create a key first', description: 'Click Create Key, give it a name, and select the platform and an available group. After creating it, find the key in the list.' },
