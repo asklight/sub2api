@@ -2,4 +2,4 @@
 # Tag the currently deployed image as sub2api:upstream-0.2.27 before building.
 FROM sub2api:upstream-0.2.27
 COPY --chown=sub2api:sub2api sub2api /app/sub2api
-LABEL org.opencontainers.image.version="0.2.27-checkin.1"
+LABEL org.opencontainers.image.version="0.2.27-guide.2"

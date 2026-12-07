@@ -739,6 +739,24 @@ const routes: RouteRecordRaw[] = [
   },
 
   {
+    path: '/slots',
+    name: 'Slots',
+    component: () => import('@/views/user/SlotsView.vue'),
+    meta: { requiresAuth: true, title: 'Lucky Slots', titleKey: 'slots.title', descriptionKey: 'slots.description' }
+  },
+  {
+    path: '/guide',
+    name: 'UserGuide',
+    component: () => import('@/views/user/GuideView.vue'),
+    meta: { requiresAuth: true, title: 'Setup Guide', titleKey: 'tutorial.title', descriptionKey: 'tutorial.description' }
+  },
+  {
+    path: '/admin/slots',
+    name: 'SlotSettings',
+    component: () => import('@/views/admin/SlotSettingsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Slot Settings', titleKey: 'slots.adminTitle', descriptionKey: 'slots.adminDescription' }
+  },
+  {
     path: '/checkin',
     name: 'Checkin',
     component: () => import('@/views/user/CheckinView.vue'),

@@ -1,0 +1,252 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/google/uuid"
+)
+
+func slotTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := checkinTestDB(t)
+	data, e := os.ReadFile("../../migrations/254_slot_machine.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = db.Exec(string(data)); e != nil {
+		t.Fatal(e)
+	}
+	return db
+}
+func slotFixed(n int) func(int) (int, error) { return func(int) (int, error) { return n, nil } }
+func slotNow() time.Time                     { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) }
+func slotCheckBalance(t *testing.T, db *sql.DB, uid int64, want float64) {
+	t.Helper()
+	var got float64
+	if e := db.QueryRow(`SELECT balance FROM users WHERE id=$1`, uid).Scan(&got); e != nil {
+		t.Fatal(e)
+	}
+	if got != want {
+		t.Fatalf("balance got %v want %v", got, want)
+	}
+}
+
+func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx := context.Background()
+	now := slotNow()
+	key := uuid.NewString()
+	if _, e := repo.Config(ctx); e != nil {
+		t.Fatal(e)
+	}
+	var wg sync.WaitGroup
+	var ids sync.Map
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v, e := repo.Spin(ctx, 1, "free", key, now, slotFixed(0))
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			ids.Store(v.ID, true)
+		}()
+	}
+	wg.Wait()
+	count := 0
+	var id int64
+	ids.Range(func(k, v any) bool { count++; id = k.(int64); return true })
+	if count != 1 {
+		t.Fatalf("created %d rounds", count)
+	}
+	var randomCalls atomic.Int32
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			action := "collect"
+			if i%2 == 0 {
+				action = "double"
+			}
+			_, e := repo.Settle(ctx, 1, id, action, now, func(int) (int, error) { randomCalls.Add(1); return 0, nil })
+			if e != nil {
+				t.Error(e)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if randomCalls.Load() > 1 {
+		t.Fatal("double rolled more than once")
+	}
+	v, e := repo.Settle(ctx, 1, id, "double", now, slotFixed(1))
+	if e != nil {
+		t.Fatal(e)
+	}
+	slotCheckBalance(t, db, 1, 10+v.Awarded)
+	var plays int
+	if e = db.QueryRow(`SELECT plays FROM user_slot_state WHERE user_id=1 AND tier='free'`).Scan(&plays); e != nil || plays != 1 {
+		t.Fatalf("plays=%d err=%v", plays, e)
+	}
+	if _, e = repo.Settle(ctx, 2, id, "collect", now, slotFixed(0)); e != service.ErrSlotNotFound {
+		t.Fatalf("cross-user access: %v", e)
+	}
+	if _, e = repo.Spin(ctx, 1, "premium", key, now, slotFixed(0)); e != service.ErrSlotRequest {
+		t.Fatalf("key reused for another tier: %v", e)
+	}
+}
+func TestSlotPendingRewardBlocksAllTiersAndFailedDoublePreservesStake(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx := context.Background()
+	now := slotNow()
+	v, e := repo.Spin(ctx, 1, "normal", uuid.NewString(), now, slotFixed(8000))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if v.Reward != 5 || v.Principal != 5 || v.BalanceAfter != 10 {
+		t.Fatalf("wrong pending prize: %+v", v)
+	}
+	if _, e = repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0)); e != service.ErrSlotPending {
+		t.Fatalf("allowed another spin: %v", e)
+	}
+	if _, e = repo.Settle(ctx, 1, v.ID, "double", now, func(int) (int, error) { return 0, fmt.Errorf("entropy failure") }); e == nil {
+		t.Fatal("entropy error ignored")
+	}
+	s, e := repo.Status(ctx, 1, now)
+	if e != nil || s.Pending == nil {
+		t.Fatalf("pending disappeared on rollback: %+v %v", s, e)
+	}
+	v, e = repo.Settle(ctx, 1, v.ID, "double", now, slotFixed(1))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if v.Status != "double_lost" || v.Awarded != 0 {
+		t.Fatalf("double result: %+v", v)
+	}
+	slotCheckBalance(t, db, 1, 10)
+	v, e = repo.Settle(ctx, 1, v.ID, "collect", now, slotFixed(0))
+	if e != nil || v.Awarded != 0 {
+		t.Fatal("settled failure paid again")
+	}
+}
+func TestSlotExpiryCannotBeDoubledAndSurvivesDisable(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx := context.Background()
+	now := slotNow()
+	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+	if e != nil {
+		t.Fatal(e)
+	}
+	c, e := repo.Config(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	c.Enabled = false
+	c.Tiers[0].FirstReward = 10
+	if e = repo.SaveConfig(ctx, c); e != nil {
+		t.Fatal(e)
+	}
+	v, e = repo.Settle(ctx, 1, v.ID, "double", now.Add(time.Minute), func(int) (int, error) { t.Error("expired double drew randomness"); return 0, nil })
+	if e != nil {
+		t.Fatal(e)
+	}
+	if v.Status != "expired" || v.Awarded != .5 {
+		t.Fatalf("expiry changed prize: %+v", v)
+	}
+	s, e := repo.Status(ctx, 1, now.Add(2*time.Minute))
+	if e != nil || s.Pending != nil {
+		t.Fatalf("expiry status: %+v %v", s, e)
+	}
+	slotCheckBalance(t, db, 1, 10.5)
+}
+func TestSlotDailyLimitBombCapsAndStreakCrossMidnight(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx := context.Background()
+	now := slotNow()
+	for i := 0; i < 20; i++ {
+		v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if v.Status == "pending" {
+			if _, e = repo.Settle(ctx, 1, v.ID, "collect", now, slotFixed(0)); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	if _, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0)); e != service.ErrSlotLimit {
+		t.Fatalf("daily limit: %v", e)
+	}
+	next := now.Add(24 * time.Hour)
+	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), next, slotFixed(6000))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = repo.Settle(ctx, 1, v.ID, "collect", next, slotFixed(0)); e != nil {
+		t.Fatal(e)
+	}
+	// The second day's win is retained through midnight; the third day's first win makes two.
+	v, e = repo.Spin(ctx, 1, "free", uuid.NewString(), next.Add(24*time.Hour), slotFixed(6000))
+	if e != nil || v.Streak != 2 {
+		t.Fatalf("cross-day streak: %+v %v", v, e)
+	}
+	if _, e = db.Exec(`UPDATE users SET balance=1000 WHERE id=3`); e != nil {
+		t.Fatal(e)
+	}
+	for i, want := range []float64{40, 40, 0} {
+		v, e = repo.Spin(ctx, 3, "premium", uuid.NewString(), now, slotFixed(9999))
+		if e != nil || v.Bomb != want {
+			t.Fatalf("bomb %d: %+v %v", i, v, e)
+		}
+	}
+	slotCheckBalance(t, db, 3, 860)
+	if _, e = repo.Spin(ctx, 2, "normal", uuid.NewString(), now, func(int) (int, error) { t.Error("insufficient balance drew outcome"); return 0, nil }); e != service.ErrSlotBalance {
+		t.Fatalf("balance check: %v", e)
+	}
+	s, e := repo.Status(ctx, 2, now)
+	if e != nil || s.Tiers[1].Remaining != 5 {
+		t.Fatalf("failed attempt consumed play: %+v %v", s, e)
+	}
+}
+func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx := context.Background()
+	now := slotNow()
+	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+	if e != nil {
+		t.Fatal(e)
+	}
+	uids, e := repo.ExpiredUsers(ctx, now.Add(61*time.Second))
+	if e != nil || len(uids) != 1 || uids[0] != 1 {
+		t.Fatalf("expiry scan: %v %v", uids, e)
+	}
+	s, e := repo.Status(ctx, 1, now.Add(61*time.Second))
+	if e != nil || s.Pending != nil || s.TodayNet != .5 {
+		t.Fatalf("expiry state: %+v %v", s, e)
+	}
+	paid, e := repo.Spin(ctx, 1, "normal", uuid.NewString(), now.Add(62*time.Second), slotFixed(8000))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = repo.Settle(ctx, 1, paid.ID, "double", now.Add(63*time.Second), slotFixed(0)); e != nil {
+		t.Fatal(e)
+	}
+	stats, e := repo.Stats(ctx, v.Date)
+	if e != nil || stats.Rounds != 2 || stats.Players != 1 || stats.FreeAwarded != .5 || stats.PaidCost != 5 || stats.PrincipalReturned != 5 || stats.PaidAwarded != 10 || stats.PendingRewards != 0 {
+		t.Fatalf("stats: %+v %v", stats, e)
+	}
+	slotCheckBalance(t, db, 1, 20.5)
+}

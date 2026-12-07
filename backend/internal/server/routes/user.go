@@ -26,6 +26,12 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
 		// 用户接口
+		if h.Slot != nil {
+			slots := authenticated.Group("/slots")
+			slots.GET("/status", h.Slot.Status)
+			slots.POST("/spin", h.Slot.Spin)
+			slots.POST("/:id/settle", h.Slot.Settle)
+		}
 		if h.Checkin != nil {
 			checkin := authenticated.Group("/checkin")
 			checkin.GET("/status", h.Checkin.Status)

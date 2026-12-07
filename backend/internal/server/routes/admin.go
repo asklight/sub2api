@@ -34,6 +34,11 @@ func RegisterAdminRoutes(
 	admin.Use(h.Admin.Account.ScopedAdminKeyAccounts)
 	{
 		// 部署与运营合规确认
+		if h.Slot != nil {
+			admin.GET("/slots/settings", h.Slot.GetConfig)
+			admin.PUT("/slots/settings", h.Slot.SaveConfig)
+			admin.GET("/slots/stats", h.Slot.Stats)
+		}
 		if h.Checkin != nil {
 			admin.GET("/checkin/settings", h.Checkin.GetConfig)
 			admin.PUT("/checkin/settings", h.Checkin.SaveConfig)

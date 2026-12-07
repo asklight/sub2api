@@ -1,5 +1,10 @@
 /* Sub2API Interactive Tour Styles - DOM Restructured Version */
 
+/* Read-only user lessons block background clicks; interactive admin tours retain their existing behavior. */
+.user-tutorial-active .driver-overlay {
+  pointer-events: auto !important;
+}
+
 /* 1. Overlay & Highlight */
 .driver-overlay {
   position: fixed !important;

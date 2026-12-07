@@ -544,7 +544,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
 
     if (!options.autoStart || hasSeen()) return
     autoStartTimer = setTimeout(() => {
-      void startTour()
+      if (!onboardingStore.isDriverActive()) void startTour()
     }, TIMING.AUTO_START_DELAY_MS)
   })
 
