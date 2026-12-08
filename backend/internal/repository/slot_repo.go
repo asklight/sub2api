@@ -198,8 +198,7 @@ func (r *slotRepository) Spin(ctx context.Context, uid int64, tier, key string, 
 		return nil, e
 	}
 	var plays, streak int
-	var bombUsed float64
-	if e = tx.QueryRowContext(ctx, `SELECT plays,streak,bomb_used FROM user_slot_state WHERE user_id=$1 AND tier=$2`, uid, tier).Scan(&plays, &streak, &bombUsed); e != nil {
+	if e = tx.QueryRowContext(ctx, `SELECT plays,streak FROM user_slot_state WHERE user_id=$1 AND tier=$2`, uid, tier).Scan(&plays, &streak); e != nil {
 		return nil, e
 	}
 	if plays >= t.DailyLimit {
@@ -212,7 +211,7 @@ func (r *slotRepository) Spin(ctx context.Context, uid int64, tier, key string, 
 	if e != nil {
 		return nil, e
 	}
-	result := service.SlotResult(t, roll, plays, streak, balance, bombUsed)
+	result := service.SlotResult(t, roll, plays, streak, balance)
 	v = &result
 	v.RequestID = key
 	v.Date = day
@@ -286,7 +285,7 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 		} else {
 			v.BombUsed = 0
 		}
-		v.MaxBomb = service.SlotMaxBomb(t, s.Balance, v.BombUsed)
+		v.MaxBomb = service.SlotMaxBomb(t, s.Balance)
 		s.Tiers = append(s.Tiers, v)
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(-cost+principal-bomb+awarded),0) FROM user_slot_rounds WHERE user_id=$1 AND play_date=$2::date`, uid, s.Today).Scan(&s.TodayNet); e != nil {

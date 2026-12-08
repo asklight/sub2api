@@ -6,8 +6,6 @@ export interface SlotTier {
   cost: number
   daily_limit: number
   bomb_rate: number
-  bomb_cap: number
-  bomb_daily_cap: number
   first_reward: number
   streak_bonuses: number[]
   outcomes: SlotOutcome[]

@@ -15,7 +15,6 @@
             <label class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.dailyLimit') }}<input v-model.number="tier.daily_limit" type="number" min="1" max="100" step="1" required :disabled="saving" class="input mt-2 w-full" /></label>
             <label v-if="tier.id !== 'free'" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.entryFee') }}<input v-model.number="tier.cost" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
             <label class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.bombRate') }}<input :value="rate(tier.bomb_rate)" type="number" min="0" max="100" step="0.01" required :disabled="saving" class="input mt-2 w-full" @input="tier.bomb_rate = inputNumber($event) / 100" /></label>
-            <label v-for="field in moneyFields" :key="field.key" class="text-sm text-gray-600 dark:text-dark-300">{{ t(`slots.${field.label}`) }}<input v-model.number="tier[field.key]" type="number" min="0" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
             <label v-if="tier.id === 'free'" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.firstReward') }}<input v-model.number="tier.first_reward" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
           </div>
           <div class="grid gap-4 sm:grid-cols-3"><label v-for="(_, i) in tier.streak_bonuses" :key="i" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.streakBonus', { count: [3,5,7][i], amount: '' }) }}<input v-model.number="tier.streak_bonuses[i]" type="number" min="0" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label></div>
@@ -40,7 +39,6 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 const { t, locale } = useI18n(), app = useAppStore()
 const config = ref<SlotConfig | null>(null), stats = ref<SlotStats | null>(null)
 const loading = ref(false), saving = ref(false), error = ref('')
-const moneyFields = [{ key: 'bomb_cap', label: 'bombCap' }, { key: 'bomb_daily_cap', label: 'bombDailyCap' }] as const
 const statFields = [
   { key: 'rounds', label: 'rounds' }, { key: 'players', label: 'players' }, { key: 'free_awarded', label: 'freeAwarded' },
   { key: 'paid_cost', label: 'paidCost' }, { key: 'principal_returned', label: 'principalReturned' }, { key: 'paid_awarded', label: 'paidAwarded' },
@@ -60,7 +58,7 @@ async function load() {
 }
 async function save() {
   if (!config.value || saving.value) return
-  if (config.value.tiers.some(tier => !Number.isInteger(tier.daily_limit) || tier.daily_limit < 1 || tier.daily_limit > 100 || !Number.isFinite(tier.bomb_rate) || tier.bomb_rate < 0 || tier.bomb_rate > 1 || ![tier.cost, tier.bomb_cap, tier.bomb_daily_cap, tier.first_reward, ...tier.streak_bonuses, ...tier.outcomes.map(o => o.reward)].every(validMoney) || total(tier) !== 10000 || tier.outcomes.some(o => !Number.isInteger(o.probability) || o.probability < 0 || o.probability > 10000))) { error.value = t('slots.invalidConfig'); return }
+  if (config.value.tiers.some(tier => !Number.isInteger(tier.daily_limit) || tier.daily_limit < 1 || tier.daily_limit > 100 || !Number.isFinite(tier.bomb_rate) || tier.bomb_rate < 0 || tier.bomb_rate > 1 || ![tier.cost, tier.first_reward, ...tier.streak_bonuses, ...tier.outcomes.map(o => o.reward)].every(validMoney) || total(tier) !== 10000 || tier.outcomes.some(o => !Number.isInteger(o.probability) || o.probability < 0 || o.probability > 10000))) { error.value = t('slots.invalidConfig'); return }
   saving.value = true; error.value = ''
   try { config.value = await slotsAPI.saveConfig(config.value); app.showSuccess(t('slots.saved')) }
   catch (e) { error.value = extractApiErrorMessage(e, t('slots.saveFailed')) }

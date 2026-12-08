@@ -45,7 +45,7 @@
             <h2 class="mb-5 font-semibold text-gray-900 dark:text-white">{{ t('slots.rules') }}</h2>
             <div class="space-y-4 text-sm leading-relaxed text-gray-500 dark:text-dark-400">
               <p v-if="current.first_reward" class="rounded-lg bg-primary-50 p-3 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.firstRule', { amount: money(current.first_reward) }) }}</p>
-              <p>{{ t('slots.bombRule', { rate: percent(current.bomb_rate * 100), cap: money(current.bomb_cap), daily: money(current.bomb_daily_cap), used: money(current.bomb_used) }) }}</p>
+              <p>{{ t('slots.bombRule', { rate: percent(current.bomb_rate * 100), used: money(current.bomb_used) }) }}</p>
               <div class="space-y-2"><p v-for="(bonus, i) in current.streak_bonuses" :key="i" class="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-gray-700 dark:border-dark-700 dark:text-dark-200"><span class="text-primary-500">✦</span>{{ t('slots.streakBonus', { count: [3, 5, 7][i], amount: money(bonus) }) }}</p></div>
               <p>{{ t('slots.streakRule') }}</p><p>{{ t('slots.doubleRule') }}</p>
               <p class="border-t border-gray-100 pt-4 text-xs dark:border-dark-700">{{ t('slots.resetRule') }}</p>

@@ -32,8 +32,6 @@ type SlotTier struct {
 	Cost          float64       `json:"cost"`
 	DailyLimit    int           `json:"daily_limit"`
 	BombRate      float64       `json:"bomb_rate"`
-	BombCap       float64       `json:"bomb_cap"`
-	BombDailyCap  float64       `json:"bomb_daily_cap"`
 	FirstReward   float64       `json:"first_reward"`
 	StreakBonuses []float64     `json:"streak_bonuses"` // At 3, 5 and 7 wins.
 	Outcomes      []SlotOutcome `json:"outcomes"`
@@ -52,11 +50,11 @@ func DefaultSlotConfig() SlotConfig {
 		}
 	}
 	return SlotConfig{Enabled: true, Tiers: []SlotTier{
-		{ID: "free", DailyLimit: 20, BombRate: .02, BombCap: 5, BombDailyCap: 5, FirstReward: .5, StreakBonuses: []float64{1, 2.5, 10}, Outcomes: []SlotOutcome{
+		{ID: "free", DailyLimit: 20, BombRate: .02, FirstReward: .5, StreakBonuses: []float64{1, 2.5, 10}, Outcomes: []SlotOutcome{
 			{"miss", "miss", 5700, 0}, {"small", "win", 3000, .5}, {"medium", "win", 800, 2.5}, {"large", "win", 150, 10}, {"jackpot", "win", 50, 50}, {"bomb", "bomb", 300, 0},
 		}},
-		{ID: "normal", Cost: 5, DailyLimit: 5, BombRate: .03, BombCap: 10, BombDailyCap: 20, StreakBonuses: []float64{5, 15, 50}, Outcomes: paid(5)},
-		{ID: "premium", Cost: 20, DailyLimit: 20, BombRate: .05, BombCap: 40, BombDailyCap: 80, StreakBonuses: []float64{20, 60, 200}, Outcomes: paid(20)},
+		{ID: "normal", Cost: 5, DailyLimit: 5, BombRate: .03, StreakBonuses: []float64{5, 15, 50}, Outcomes: paid(5)},
+		{ID: "premium", Cost: 20, DailyLimit: 20, BombRate: .05, StreakBonuses: []float64{20, 60, 200}, Outcomes: paid(20)},
 	}}
 }
 
@@ -69,7 +67,7 @@ func (c SlotConfig) Validate() error {
 	}
 	for i, id := range []string{"free", "normal", "premium"} {
 		t := c.Tiers[i]
-		if t.ID != id || t.DailyLimit < 1 || t.DailyLimit > 100 || !validSlotMoney(t.Cost) || (i == 0 && t.Cost != 0) || (i > 0 && t.Cost < .01) || !validSlotMoney(t.BombCap) || !validSlotMoney(t.BombDailyCap) || !validSlotMoney(t.FirstReward) || (i == 0 && t.FirstReward < .01) || (i > 0 && t.FirstReward != 0) || math.IsNaN(t.BombRate) || math.IsInf(t.BombRate, 0) || t.BombRate < 0 || t.BombRate > 1 || len(t.StreakBonuses) != 3 {
+		if t.ID != id || t.DailyLimit < 1 || t.DailyLimit > 100 || !validSlotMoney(t.Cost) || (i == 0 && t.Cost != 0) || (i > 0 && t.Cost < .01) || !validSlotMoney(t.FirstReward) || (i == 0 && t.FirstReward < .01) || (i > 0 && t.FirstReward != 0) || math.IsNaN(t.BombRate) || math.IsInf(t.BombRate, 0) || t.BombRate < 0 || t.BombRate > 1 || len(t.StreakBonuses) != 3 {
 			return ErrSlotConfig
 		}
 		for _, b := range t.StreakBonuses {
@@ -162,7 +160,7 @@ type SlotRepository interface {
 }
 
 // SlotResult is pure: the repository persists its result and the balance change atomically.
-func SlotResult(t SlotTier, roll, plays, streak int, balance, bombUsed float64) SlotRound {
+func SlotResult(t SlotTier, roll, plays, streak int, balance float64) SlotRound {
 	o := t.Outcomes[len(t.Outcomes)-1]
 	for _, v := range t.Outcomes {
 		if roll < v.Probability {
@@ -191,16 +189,16 @@ func SlotResult(t SlotTier, roll, plays, streak int, balance, bombUsed float64) 
 	case "refund":
 		r.Principal = t.Cost
 	case "bomb":
-		r.Bomb = SlotMaxBomb(t, balance, bombUsed)
+		r.Bomb = SlotMaxBomb(t, balance)
 		r.Streak = 0
 	default:
 		r.Streak = 0
 	}
 	return r
 }
-func SlotMaxBomb(t SlotTier, balance, used float64) float64 {
+func SlotMaxBomb(t SlotTier, balance float64) float64 {
 	available := math.Max(0, balance-t.Cost)
-	return math.Floor(math.Max(0, math.Min(math.Min(available*t.BombRate, t.BombCap), math.Min(t.BombDailyCap-used, available)))*1e8) / 1e8
+	return math.Floor(math.Min(available*t.BombRate, available)*1e8) / 1e8
 }
 func slotRandom(n int) (int, error) {
 	v, e := rand.Int(rand.Reader, big.NewInt(int64(n)))

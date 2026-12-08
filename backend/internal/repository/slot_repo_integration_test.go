@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -170,7 +171,7 @@ func TestSlotExpiryCannotBeDoubledAndSurvivesDisable(t *testing.T) {
 	}
 	slotCheckBalance(t, db, 1, 10.5)
 }
-func TestSlotDailyLimitBombCapsAndStreakCrossMidnight(t *testing.T) {
+func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 	db := slotTestDB(t)
 	repo := NewSlotRepository(db)
 	ctx := context.Background()
@@ -205,17 +206,21 @@ func TestSlotDailyLimitBombCapsAndStreakCrossMidnight(t *testing.T) {
 	if _, e = db.Exec(`UPDATE users SET balance=1000 WHERE id=3`); e != nil {
 		t.Fatal(e)
 	}
-	for i, want := range []float64{40, 40, 0} {
+	for i, want := range []float64{49, 45.55, 42.2725} {
 		v, e = repo.Spin(ctx, 3, "premium", uuid.NewString(), now, slotFixed(9999))
 		if e != nil || v.Bomb != want {
 			t.Fatalf("bomb %d: %+v %v", i, v, e)
 		}
 	}
-	slotCheckBalance(t, db, 3, 860)
+	slotCheckBalance(t, db, 3, 803.1775)
+	s, e := repo.Status(ctx, 3, now)
+	if e != nil || math.Abs(s.Tiers[2].BombUsed-136.8225) > 1e-7 || math.Abs(s.Tiers[2].MaxBomb-39.158875) > 1e-7 {
+		t.Fatalf("bomb totals must not reduce the next penalty: %+v %v", s, e)
+	}
 	if _, e = repo.Spin(ctx, 2, "normal", uuid.NewString(), now, func(int) (int, error) { t.Error("insufficient balance drew outcome"); return 0, nil }); e != service.ErrSlotBalance {
 		t.Fatalf("balance check: %v", e)
 	}
-	s, e := repo.Status(ctx, 2, now)
+	s, e = repo.Status(ctx, 2, now)
 	if e != nil || s.Tiers[1].Remaining != 5 {
 		t.Fatalf("failed attempt consumed play: %+v %v", s, e)
 	}

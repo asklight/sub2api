@@ -13,7 +13,7 @@ func TestSlotConfigAndPoolProbabilities(t *testing.T) {
 	for _, tier := range c.Tiers {
 		counts := map[string]int{}
 		for roll := 0; roll < 10000; roll++ {
-			v := SlotResult(tier, roll, 1, 0, 100, 0)
+			v := SlotResult(tier, roll, 1, 0, 100)
 			counts[v.Outcome]++
 		}
 		for _, o := range tier.Outcomes {
@@ -41,31 +41,35 @@ func TestSlotFirstGuaranteeAndCrossDayStreakRules(t *testing.T) {
 	c := DefaultSlotConfig()
 	free := c.Tiers[0]
 	for _, roll := range []int{0, 9999} {
-		v := SlotResult(free, roll, 0, 2, 100, 0)
+		v := SlotResult(free, roll, 0, 2, 100)
 		if v.Reward != .5 || v.Bomb != 0 || v.StreakBonus != 1 || v.Streak != 3 || v.Status != "pending" {
 			t.Fatalf("guarantee: %+v", v)
 		}
 	}
-	v := SlotResult(c.Tiers[1], 5000, 1, 4, 100, 0)
+	v := SlotResult(c.Tiers[1], 5000, 1, 4, 100)
 	if v.Outcome != "refund" || v.Streak != 4 || v.Principal != 5 || v.Reward != 0 {
 		t.Fatalf("refund: %+v", v)
 	}
-	v = SlotResult(free, 6000, 1, 6, 100, 0)
+	v = SlotResult(free, 6000, 1, 6, 100)
 	if v.Streak != 0 || v.StreakBonus != 10 {
 		t.Fatalf("seven wins: %+v", v)
 	}
 	for _, roll := range []int{0, 9999} {
-		v = SlotResult(free, roll, 1, 4, 100, 0)
+		v = SlotResult(free, roll, 1, 4, 100)
 		if v.Streak != 0 {
 			t.Fatalf("loss must reset streak: %+v", v)
 		}
 	}
 }
-func TestSlotBombBoundedByPostFeeBalanceAndBothCaps(t *testing.T) {
+func TestSlotBombUsesPostFeeBalanceWithoutAmountCaps(t *testing.T) {
 	tier := DefaultSlotConfig().Tiers[2]
-	for _, tc := range []struct{ balance, used, want float64 }{{100, 0, 4}, {1000, 0, 40}, {1000, 70, 10}, {1000, 80, 0}, {20, 0, 0}, {0, 0, 0}, {100, 100, 0}} {
-		if got := SlotMaxBomb(tier, tc.balance, tc.used); got != tc.want {
+	for _, tc := range []struct{ balance, want float64 }{{100, 4}, {1000, 49}, {1000000, 49999}, {20, 0}, {0, 0}, {20.00000001, 0}} {
+		if got := SlotMaxBomb(tier, tc.balance); got != tc.want {
 			t.Fatalf("%+v got %v", tc, got)
 		}
+	}
+	tier.BombRate = 1
+	if got := SlotMaxBomb(tier, 100); got != 80 {
+		t.Fatalf("100%% penalty must only consume the post-fee balance, got %v", got)
 	}
 }
