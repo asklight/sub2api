@@ -18,6 +18,12 @@ import (
 func slotTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := checkinTestDB(t)
+	if _, e := db.Exec(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '', ADD COLUMN IF NOT EXISTS username TEXT NOT NULL DEFAULT ''`); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := db.Exec(`UPDATE users SET username = 'user' || id, email = 'user' || id || '@example.com'`); e != nil {
+		t.Fatal(e)
+	}
 	data, e := os.ReadFile("../../migrations/254_slot_machine.sql")
 	if e != nil {
 		t.Fatal(e)
@@ -249,9 +255,27 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 	if _, e = repo.Settle(ctx, 1, paid.ID, "double", now.Add(63*time.Second), slotFixed(0)); e != nil {
 		t.Fatal(e)
 	}
-	stats, e := repo.Stats(ctx, v.Date)
-	if e != nil || stats.Rounds != 2 || stats.Players != 1 || stats.FreeAwarded != .5 || stats.PaidCost != 5 || stats.PrincipalReturned != 5 || stats.PaidAwarded != 10 || stats.PendingRewards != 0 {
+	stats, e := repo.Stats(ctx, v.Date, "today")
+	if e != nil || stats.Rounds != 2 || stats.Players != 1 || stats.FreeAwarded != .5 || stats.PaidCost != 5 || stats.PrincipalReturned != 5 || stats.StakeKept != 0 || stats.PaidAwarded != 10 || stats.PendingRewards != 0 || stats.PlatformNet != -10.5 || stats.FreeNet != -.5 || stats.PaidNet != -10 || stats.DoubleWins != 1 || stats.DoublePlatformNet != -5 {
 		t.Fatalf("stats: %+v %v", stats, e)
+	}
+	if len(stats.ByTier) != 3 || len(stats.Daily) != 1 || len(stats.TopWinners) != 1 || stats.TopWinners[0].UserNet != 10.5 {
+		t.Fatalf("breakdown: %+v", stats)
+	}
+	// Multi-day + bomb + failed double checks across ranges.
+	day2 := now.Add(24 * time.Hour)
+	if _, e = db.Exec(`UPDATE users SET balance=100 WHERE id=3`); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = repo.Spin(ctx, 3, "normal", uuid.NewString(), day2, slotFixed(9999)); e != nil {
+		t.Fatal(e)
+	}
+	allStats, e := repo.Stats(ctx, "2026-12-08", "all")
+	if e != nil || allStats.Rounds != 3 || allStats.Players != 2 || allStats.StakeKept != 5 || math.Abs(allStats.BombDeducted-2.85) > 1e-7 || math.Abs(allStats.PlatformNet-(-2.65)) > 1e-7 {
+		t.Fatalf("allStats: %+v %v", allStats, e)
+	}
+	if len(allStats.Daily) != 2 || allStats.Daily[0].Date != "2026-12-08" || len(allStats.TopContributors) != 2 || allStats.TopContributors[0].UserID != 3 {
+		t.Fatalf("leaderboard/daily: %+v", allStats)
 	}
 	slotCheckBalance(t, db, 1, 20.5)
 }

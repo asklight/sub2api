@@ -1,5 +1,5 @@
 # Reuse the matching official runtime, including its PostgreSQL client utilities.
-# Pull weishaw/sub2api:0.2.28 and tag it sub2api:upstream-0.2.28 before building.
-FROM sub2api:upstream-0.2.28
+# Pull weishaw/sub2api:0.2.30 and tag it sub2api:upstream-0.2.30 before building.
+FROM sub2api:upstream-0.2.30
 COPY --chown=sub2api:sub2api sub2api /app/sub2api
-LABEL org.opencontainers.image.version="0.2.28-custom.3"
+LABEL org.opencontainers.image.version="0.2.30-custom.1"

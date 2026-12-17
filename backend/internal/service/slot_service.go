@@ -137,17 +137,69 @@ type SlotStatus struct {
 	Pending    *SlotRound       `json:"pending"`
 	Records    []SlotRound      `json:"records"`
 }
-type SlotStats struct {
-	Today             string  `json:"today"`
+type SlotTierStats struct {
+	Tier              string  `json:"tier"`
 	Rounds            int     `json:"rounds"`
 	Players           int     `json:"players"`
-	FreeAwarded       float64 `json:"free_awarded"`
-	PaidCost          float64 `json:"paid_cost"`
+	Cost              float64 `json:"cost"`
 	PrincipalReturned float64 `json:"principal_returned"`
-	PaidAwarded       float64 `json:"paid_awarded"`
+	StakeKept         float64 `json:"stake_kept"`
 	BombDeducted      float64 `json:"bomb_deducted"`
+	Awarded           float64 `json:"awarded"`
 	StreakAwarded     float64 `json:"streak_awarded"`
 	PendingRewards    float64 `json:"pending_rewards"`
+	PlatformNet       float64 `json:"platform_net"`
+}
+type SlotDailyStats struct {
+	Date              string  `json:"date"`
+	Rounds            int     `json:"rounds"`
+	Players           int     `json:"players"`
+	PaidCost          float64 `json:"paid_cost"`
+	PrincipalReturned float64 `json:"principal_returned"`
+	StakeKept         float64 `json:"stake_kept"`
+	BombDeducted      float64 `json:"bomb_deducted"`
+	FreeAwarded       float64 `json:"free_awarded"`
+	PaidAwarded       float64 `json:"paid_awarded"`
+	PendingRewards    float64 `json:"pending_rewards"`
+	PlatformNet       float64 `json:"platform_net"`
+}
+type SlotUserStats struct {
+	UserID        int64   `json:"user_id"`
+	Username      string  `json:"username"`
+	Email         string  `json:"email"`
+	Rounds        int     `json:"rounds"`
+	PaidCost      float64 `json:"paid_cost"`
+	StakeKept     float64 `json:"stake_kept"`
+	BombDeducted  float64 `json:"bomb_deducted"`
+	Awarded       float64 `json:"awarded"`
+	StreakAwarded float64 `json:"streak_awarded"`
+	UserNet       float64 `json:"user_net"`
+}
+type SlotStats struct {
+	Today             string           `json:"today"`
+	Range             string           `json:"range"`
+	StartDate         string           `json:"start_date"`
+	EndDate           string           `json:"end_date"`
+	Rounds            int              `json:"rounds"`
+	Players           int              `json:"players"`
+	FreeAwarded       float64          `json:"free_awarded"`
+	PaidCost          float64          `json:"paid_cost"`
+	PrincipalReturned float64          `json:"principal_returned"`
+	StakeKept         float64          `json:"stake_kept"`
+	PaidAwarded       float64          `json:"paid_awarded"`
+	BombDeducted      float64          `json:"bomb_deducted"`
+	StreakAwarded     float64          `json:"streak_awarded"`
+	PendingRewards    float64          `json:"pending_rewards"`
+	PlatformNet       float64          `json:"platform_net"`
+	FreeNet           float64          `json:"free_net"`
+	PaidNet           float64          `json:"paid_net"`
+	DoubleWins        int              `json:"double_wins"`
+	DoubleLosses      int              `json:"double_losses"`
+	DoublePlatformNet float64          `json:"double_platform_net"`
+	ByTier            []SlotTierStats  `json:"by_tier"`
+	Daily             []SlotDailyStats `json:"daily"`
+	TopWinners        []SlotUserStats  `json:"top_winners"`
+	TopContributors   []SlotUserStats  `json:"top_contributors"`
 }
 type SlotRepository interface {
 	Config(context.Context) (SlotConfig, error)
@@ -156,7 +208,7 @@ type SlotRepository interface {
 	Spin(context.Context, int64, string, string, time.Time, func(int) (int, error)) (*SlotRound, error)
 	Settle(context.Context, int64, int64, string, time.Time, func(int) (int, error)) (*SlotRound, error)
 	ExpiredUsers(context.Context, time.Time) ([]int64, error)
-	Stats(context.Context, string) (*SlotStats, error)
+	Stats(context.Context, string, string) (*SlotStats, error)
 }
 
 // SlotResult is pure: the repository persists its result and the balance change atomically.
@@ -296,6 +348,21 @@ func (s *SlotService) Settle(ctx context.Context, uid, id int64, action string) 
 	}
 	return v, e
 }
-func (s *SlotService) Stats(ctx context.Context) (*SlotStats, error) {
-	return s.repo.Stats(ctx, checkinDate(s.now()))
+func NormalizeSlotStatsRange(rng string) (string, error) {
+	switch rng {
+	case "", "today":
+		return "today", nil
+	case "7d", "30d", "all":
+		return rng, nil
+	default:
+		return "", ErrSlotRequest
+	}
+}
+
+func (s *SlotService) Stats(ctx context.Context, rng string) (*SlotStats, error) {
+	normalized, err := NormalizeSlotStatsRange(rng)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.Stats(ctx, checkinDate(s.now()), normalized)
 }

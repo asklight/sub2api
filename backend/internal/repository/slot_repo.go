@@ -332,8 +332,123 @@ func (r *slotRepository) ExpiredUsers(ctx context.Context, now time.Time) ([]int
 	}
 	return out, rows.Err()
 }
-func (r *slotRepository) Stats(ctx context.Context, day string) (*service.SlotStats, error) {
-	s := &service.SlotStats{Today: day}
-	e := r.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(DISTINCT user_id),COALESCE(SUM(awarded) FILTER(WHERE tier='free'),0),COALESCE(SUM(cost),0),COALESCE(SUM(principal),0),COALESCE(SUM(awarded) FILTER(WHERE tier<>'free'),0),COALESCE(SUM(bomb),0),COALESCE(SUM(CASE WHEN status='doubled' THEN streak_bonus*2 WHEN status IN ('collected','expired') THEN streak_bonus ELSE 0 END),0),COALESCE(SUM(reward+streak_bonus) FILTER(WHERE status='pending'),0) FROM user_slot_rounds WHERE play_date=$1::date`, day).Scan(&s.Rounds, &s.Players, &s.FreeAwarded, &s.PaidCost, &s.PrincipalReturned, &s.PaidAwarded, &s.BombDeducted, &s.StreakAwarded, &s.PendingRewards)
-	return s, e
+func slotStatsRangeDates(day, rng string) (sql.NullString, string, error) {
+	normalized, err := service.NormalizeSlotStatsRange(rng)
+	if err != nil {
+		return sql.NullString{}, "", err
+	}
+	if normalized == "all" {
+		return sql.NullString{}, day, nil
+	}
+	parsed, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return sql.NullString{}, "", service.ErrSlotRequest
+	}
+	switch normalized {
+	case "7d":
+		return sql.NullString{String: parsed.AddDate(0, 0, -6).Format("2006-01-02"), Valid: true}, day, nil
+	case "30d":
+		return sql.NullString{String: parsed.AddDate(0, 0, -29).Format("2006-01-02"), Valid: true}, day, nil
+	default:
+		return sql.NullString{String: day, Valid: true}, day, nil
+	}
+}
+
+func (r *slotRepository) queryUserLeaderboard(ctx context.Context, start sql.NullString, end, orderClause string, limit int) ([]service.SlotUserStats, error) {
+	q := fmt.Sprintf(`SELECT r.user_id,COALESCE(u.username,''),COALESCE(u.email,''),COUNT(*),COALESCE(SUM(r.cost),0),COALESCE(SUM(r.cost-r.principal),0),COALESCE(SUM(r.bomb),0),COALESCE(SUM(r.awarded),0),COALESCE(SUM(CASE WHEN r.status='doubled' THEN r.streak_bonus*2 WHEN r.status IN ('collected','expired') THEN r.streak_bonus ELSE 0 END),0),COALESCE(SUM(-r.cost+r.principal-r.bomb+r.awarded),0) AS user_net FROM user_slot_rounds r LEFT JOIN users u ON u.id=r.user_id WHERE ($1::date IS NULL OR r.play_date>=$1::date) AND r.play_date<=$2::date GROUP BY r.user_id,u.username,u.email ORDER BY %s LIMIT $3`, orderClause)
+	rows, e := r.db.QueryContext(ctx, q, start, end, limit)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := make([]service.SlotUserStats, 0)
+	for rows.Next() {
+		var item service.SlotUserStats
+		if e = rows.Scan(&item.UserID, &item.Username, &item.Email, &item.Rounds, &item.PaidCost, &item.StakeKept, &item.BombDeducted, &item.Awarded, &item.StreakAwarded, &item.UserNet); e != nil {
+			return nil, e
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (r *slotRepository) Stats(ctx context.Context, day, rng string) (*service.SlotStats, error) {
+	normalized, e := service.NormalizeSlotStatsRange(rng)
+	if e != nil {
+		return nil, e
+	}
+	startNull, endDate, e := slotStatsRangeDates(day, normalized)
+	if e != nil {
+		return nil, e
+	}
+	s := &service.SlotStats{
+		Today:     day,
+		Range:     normalized,
+		StartDate: startNull.String,
+		EndDate:   endDate,
+		Daily:     make([]service.SlotDailyStats, 0),
+	}
+	var minDate string
+	e = r.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(DISTINCT user_id),COALESCE(SUM(awarded) FILTER(WHERE tier='free'),0),COALESCE(SUM(cost),0),COALESCE(SUM(principal),0),COALESCE(SUM(cost-principal),0),COALESCE(SUM(awarded) FILTER(WHERE tier<>'free'),0),COALESCE(SUM(bomb),0),COALESCE(SUM(CASE WHEN status='doubled' THEN streak_bonus*2 WHEN status IN ('collected','expired') THEN streak_bonus ELSE 0 END),0),COALESCE(SUM(reward+streak_bonus) FILTER(WHERE status='pending'),0),COALESCE(SUM(cost-principal+bomb-awarded),0),COALESCE(SUM(bomb-awarded) FILTER(WHERE tier='free'),0),COALESCE(SUM(cost-principal+bomb-awarded) FILTER(WHERE tier<>'free'),0),COUNT(*) FILTER(WHERE status='doubled'),COUNT(*) FILTER(WHERE status='double_lost'),COALESCE(SUM(CASE WHEN status='double_lost' THEN reward+streak_bonus WHEN status='doubled' THEN -(reward+streak_bonus) ELSE 0 END),0),COALESCE(MIN(play_date)::text,'') FROM user_slot_rounds WHERE ($1::date IS NULL OR play_date>=$1::date) AND play_date<=$2::date`, startNull, endDate).Scan(&s.Rounds, &s.Players, &s.FreeAwarded, &s.PaidCost, &s.PrincipalReturned, &s.StakeKept, &s.PaidAwarded, &s.BombDeducted, &s.StreakAwarded, &s.PendingRewards, &s.PlatformNet, &s.FreeNet, &s.PaidNet, &s.DoubleWins, &s.DoubleLosses, &s.DoublePlatformNet, &minDate)
+	if e != nil {
+		return nil, e
+	}
+	if normalized == "all" {
+		s.StartDate = minDate
+	}
+
+	tierOrder := []string{"free", "normal", "premium"}
+	tierMap := make(map[string]service.SlotTierStats, len(tierOrder))
+	for _, tier := range tierOrder {
+		tierMap[tier] = service.SlotTierStats{Tier: tier}
+	}
+	tierRows, e := r.db.QueryContext(ctx, `SELECT tier,COUNT(*),COUNT(DISTINCT user_id),COALESCE(SUM(cost),0),COALESCE(SUM(principal),0),COALESCE(SUM(cost-principal),0),COALESCE(SUM(bomb),0),COALESCE(SUM(awarded),0),COALESCE(SUM(CASE WHEN status='doubled' THEN streak_bonus*2 WHEN status IN ('collected','expired') THEN streak_bonus ELSE 0 END),0),COALESCE(SUM(reward+streak_bonus) FILTER(WHERE status='pending'),0),COALESCE(SUM(cost-principal+bomb-awarded),0) FROM user_slot_rounds WHERE ($1::date IS NULL OR play_date>=$1::date) AND play_date<=$2::date GROUP BY tier`, startNull, endDate)
+	if e != nil {
+		return nil, e
+	}
+	for tierRows.Next() {
+		var item service.SlotTierStats
+		if e = tierRows.Scan(&item.Tier, &item.Rounds, &item.Players, &item.Cost, &item.PrincipalReturned, &item.StakeKept, &item.BombDeducted, &item.Awarded, &item.StreakAwarded, &item.PendingRewards, &item.PlatformNet); e != nil {
+			tierRows.Close()
+			return nil, e
+		}
+		tierMap[item.Tier] = item
+	}
+	if e = tierRows.Err(); e != nil {
+		tierRows.Close()
+		return nil, e
+	}
+	tierRows.Close()
+	s.ByTier = make([]service.SlotTierStats, 0, len(tierOrder))
+	for _, tier := range tierOrder {
+		s.ByTier = append(s.ByTier, tierMap[tier])
+	}
+
+	dailyRows, e := r.db.QueryContext(ctx, `SELECT play_date::text,COUNT(*),COUNT(DISTINCT user_id),COALESCE(SUM(cost),0),COALESCE(SUM(principal),0),COALESCE(SUM(cost-principal),0),COALESCE(SUM(bomb),0),COALESCE(SUM(awarded) FILTER(WHERE tier='free'),0),COALESCE(SUM(awarded) FILTER(WHERE tier<>'free'),0),COALESCE(SUM(reward+streak_bonus) FILTER(WHERE status='pending'),0),COALESCE(SUM(cost-principal+bomb-awarded),0) FROM user_slot_rounds WHERE ($1::date IS NULL OR play_date>=$1::date) AND play_date<=$2::date GROUP BY play_date ORDER BY play_date DESC LIMIT 60`, startNull, endDate)
+	if e != nil {
+		return nil, e
+	}
+	for dailyRows.Next() {
+		var item service.SlotDailyStats
+		if e = dailyRows.Scan(&item.Date, &item.Rounds, &item.Players, &item.PaidCost, &item.PrincipalReturned, &item.StakeKept, &item.BombDeducted, &item.FreeAwarded, &item.PaidAwarded, &item.PendingRewards, &item.PlatformNet); e != nil {
+			dailyRows.Close()
+			return nil, e
+		}
+		s.Daily = append(s.Daily, item)
+	}
+	if e = dailyRows.Err(); e != nil {
+		dailyRows.Close()
+		return nil, e
+	}
+	dailyRows.Close()
+
+	s.TopWinners, e = r.queryUserLeaderboard(ctx, startNull, endDate, "user_net DESC, COUNT(*) DESC, r.user_id ASC", 20)
+	if e != nil {
+		return nil, e
+	}
+	s.TopContributors, e = r.queryUserLeaderboard(ctx, startNull, endDate, "user_net ASC, COALESCE(SUM(r.bomb),0) DESC, r.user_id ASC", 20)
+	if e != nil {
+		return nil, e
+	}
+	return s, nil
 }

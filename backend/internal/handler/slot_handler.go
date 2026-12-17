@@ -97,7 +97,7 @@ func (h *SlotHandler) SaveConfig(c *gin.Context) {
 	response.Success(c, req)
 }
 func (h *SlotHandler) Stats(c *gin.Context) {
-	v, e := h.svc.Stats(c.Request.Context())
+	v, e := h.svc.Stats(c.Request.Context(), c.Query("range"))
 	if e != nil {
 		response.ErrorFrom(c, e)
 		return

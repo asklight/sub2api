@@ -73,3 +73,24 @@ func TestSlotBombUsesPostFeeBalanceWithoutAmountCaps(t *testing.T) {
 		t.Fatalf("100%% penalty must only consume the post-fee balance, got %v", got)
 	}
 }
+func TestNormalizeSlotStatsRange(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"", "today", true},
+		{"today", "today", true},
+		{"7d", "7d", true},
+		{"30d", "30d", true},
+		{"all", "all", true},
+		{"90d", "", false},
+	} {
+		got, err := NormalizeSlotStatsRange(tc.in)
+		if tc.ok && (err != nil || got != tc.want) {
+			t.Fatalf("%q: got (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+		}
+		if !tc.ok && err != ErrSlotRequest {
+			t.Fatalf("%q: got err %v, want ErrSlotRequest", tc.in, err)
+		}
+	}
+}
