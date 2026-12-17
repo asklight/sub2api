@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="max-w-5xl space-y-6">
+    <div class="max-w-6xl space-y-5">
       <div v-if="error" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-red-600">
         <p>{{ error }}</p>
         <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">{{ t('slots.retry') }}</button>
@@ -252,40 +252,97 @@
         </div>
       </div>
 
-      <form v-if="config" class="space-y-6" @submit.prevent="save">
-        <div class="card space-y-4 p-5 sm:p-6">
-          <label class="flex items-center justify-between gap-4 font-medium">{{ t('slots.enable') }}<Toggle v-model="config.enabled" :disabled="saving" /></label>
-          <p class="text-sm leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.configHint') }}</p>
+      <form v-if="config" class="space-y-4" @submit.prevent="save">
+        <div class="card flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+          <div class="space-y-0.5">
+            <div class="font-medium text-gray-900 dark:text-white">{{ t('slots.enable') }}</div>
+            <p class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.configHint') }}</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <Toggle v-model="config.enabled" :disabled="saving" />
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="saving">{{ saving ? t('slots.loading') : t('slots.save') }}</button>
+          </div>
         </div>
-        <div v-for="tier in config.tiers" :key="tier.id" class="card space-y-5 p-5 sm:p-6">
-          <h2 class="font-semibold text-gray-900 dark:text-white">{{ t(`slots.${tier.id}`) }}</h2>
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.dailyLimit') }}<input v-model.number="tier.daily_limit" type="number" min="1" max="100" step="1" required :disabled="saving" class="input mt-2 w-full" /></label>
-            <label v-if="tier.id !== 'free'" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.entryFee') }}<input v-model.number="tier.cost" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
-            <label class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.bombRate') }}<input :value="rate(tier.bomb_rate)" type="number" min="0" max="100" step="0.01" required :disabled="saving" class="input mt-2 w-full" @input="tier.bomb_rate = inputNumber($event) / 100" /></label>
-            <label v-if="tier.id === 'free'" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.firstReward') }}<input v-model.number="tier.first_reward" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
+
+        <div v-for="tier in config.tiers" :key="tier.id" class="card space-y-3 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t(`slots.${tier.id}`) }}</h2>
+            <span
+              class="rounded-full px-2.5 py-0.5 text-xs font-medium"
+              :class="total(tier) === 10000 ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400'"
+            >
+              {{ t('slots.totalProbability', { value: (total(tier) / 100).toFixed(2) }) }}
+            </span>
           </div>
-          <div class="grid gap-4 sm:grid-cols-3">
-            <label v-for="(_, i) in tier.streak_bonuses" :key="i" class="text-sm text-gray-600 dark:text-dark-300">{{ t('slots.streakBonus', { count: [3,5,7][i], amount: '' }) }}<input v-model.number="tier.streak_bonuses[i]" type="number" min="0" max="10000" step="0.01" required :disabled="saving" class="input mt-2 w-full" /></label>
+
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+            <label class="text-xs text-gray-600 dark:text-dark-300">
+              <span class="block truncate">{{ t('slots.dailyLimit') }}</span>
+              <input v-model.number="tier.daily_limit" type="number" min="1" max="100" step="1" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" />
+            </label>
+            <label v-if="tier.id !== 'free'" class="text-xs text-gray-600 dark:text-dark-300">
+              <span class="block truncate">{{ t('slots.entryFee') }}</span>
+              <input v-model.number="tier.cost" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" />
+            </label>
+            <label v-else class="text-xs text-gray-600 dark:text-dark-300">
+              <span class="block truncate">{{ t('slots.firstReward') }}</span>
+              <input v-model.number="tier.first_reward" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" />
+            </label>
+            <label class="text-xs text-gray-600 dark:text-dark-300">
+              <span class="block truncate">{{ t('slots.bombRate') }}</span>
+              <input :value="rate(tier.bomb_rate)" type="number" min="0" max="100" step="0.01" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" @input="tier.bomb_rate = inputNumber($event) / 100" />
+            </label>
+            <label v-for="(_, i) in tier.streak_bonuses" :key="i" class="text-xs text-gray-600 dark:text-dark-300">
+              <span class="block truncate">{{ t('slots.streakBonus', { count: [3,5,7][i], amount: '' }) }}</span>
+              <input v-model.number="tier.streak_bonuses[i]" type="number" min="0" max="10000" step="0.01" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" />
+            </label>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
-              <thead class="text-xs text-gray-500">
-                <tr><th class="px-2 py-3">{{ t('slots.outcome') }}</th><th class="px-2 py-3">{{ t('slots.probabilityInput') }}</th><th class="px-2 py-3">{{ t('slots.rewardInput') }}</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="outcome in tier.outcomes" :key="outcome.id" class="border-t border-gray-100 dark:border-dark-700">
-                  <td class="px-2 py-3">{{ t(`slots.${outcome.id}`) }}</td>
-                  <td class="px-2 py-3"><input :value="outcome.probability / 100" :aria-label="`${t(`slots.${outcome.id}`)} ${t('slots.probabilityInput')}`" type="number" min="0" max="100" step="0.01" required :disabled="saving" class="input w-full min-w-24" @input="outcome.probability = Math.round(inputNumber($event) * 100)" /></td>
-                  <td class="px-2 py-3"><input v-if="outcome.kind === 'win'" v-model.number="outcome.reward" :aria-label="`${t(`slots.${outcome.id}`)} ${t('slots.rewardInput')}`" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input w-full min-w-24" /><span v-else class="text-xs text-gray-400">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : '—' }}</span></td>
-                </tr>
-              </tbody>
-            </table>
+
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+            <div v-for="outcome in tier.outcomes" :key="outcome.id" class="rounded-lg border border-gray-100 bg-gray-50/70 p-2 dark:border-dark-700 dark:bg-dark-800/50">
+              <div class="mb-1.5 flex items-center justify-between gap-1">
+                <span class="text-xs font-medium text-gray-800 dark:text-gray-200">{{ t(`slots.${outcome.id}`) }}</span>
+                <span class="text-[11px] text-gray-400">%</span>
+              </div>
+              <input
+                :value="outcome.probability / 100"
+                :aria-label="`${t(`slots.${outcome.id}`)} ${t('slots.probabilityInput')}`"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                required
+                :disabled="saving"
+                class="input w-full !px-2 !py-1 text-xs"
+                @input="outcome.probability = Math.round(inputNumber($event) * 100)"
+              />
+              <div class="mt-1.5">
+                <div v-if="outcome.kind === 'win'" class="flex items-center gap-1">
+                  <span class="text-[11px] text-gray-400">$</span>
+                  <input
+                    v-model.number="outcome.reward"
+                    :aria-label="`${t(`slots.${outcome.id}`)} ${t('slots.rewardInput')}`"
+                    type="number"
+                    min="0.01"
+                    max="10000"
+                    step="0.01"
+                    required
+                    :disabled="saving"
+                    class="input w-full !px-2 !py-1 text-xs"
+                  />
+                </div>
+                <span v-else class="block py-1 text-[11px] text-gray-400">
+                  {{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : '—' }}
+                </span>
+              </div>
+            </div>
           </div>
-          <p class="text-sm font-medium" :class="total(tier) === 10000 ? 'text-primary-600 dark:text-primary-400' : 'text-red-600'">{{ t('slots.totalProbability', { value: (total(tier) / 100).toFixed(2) }) }}</p>
         </div>
-        <p class="text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.resetRule') }} {{ t('slots.streakRule') }}</p>
-        <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? t('slots.loading') : t('slots.save') }}</button>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.resetRule') }} {{ t('slots.streakRule') }}</p>
+          <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? t('slots.loading') : t('slots.save') }}</button>
+        </div>
       </form>
     </div>
   </AppLayout>
