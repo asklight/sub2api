@@ -738,7 +738,9 @@ type ForwardResult struct {
 	ImageSizeSource    string
 	ImageSizeBreakdown map[string]int
 	SearchCount        int
-	AudioUsage         *AudioUsage
+	// StandaloneSearch bills retrieval only, without a model inference charge.
+	StandaloneSearch bool
+	AudioUsage       *AudioUsage
 	// CacheStorageTokenHours 显式上下文缓存的存储量（缓存 token 数 × 存储小时数），按计费模型的
 	// 存储单价折算为费用后叠加在 token 费用之上。
 	CacheStorageTokenHours float64

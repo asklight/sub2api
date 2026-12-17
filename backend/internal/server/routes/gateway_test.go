@@ -94,6 +94,18 @@ func TestGatewayRoutesOpenAIAlphaSearchPathsAreRegistered(t *testing.T) {
 	}
 }
 
+func TestGatewayRoutesStandaloneSearchRequiresAuthentication(t *testing.T) {
+	router := newGatewayRoutesTestRouter()
+	for _, path := range []string{"/v1/tools/search", "/tools/search"} {
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"query":"test","count":2}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		require.Equal(t, http.StatusUnauthorized, response.Code, path)
+		require.Contains(t, response.Header().Get("Content-Type"), "application/json")
+	}
+}
+
 func TestGatewayRoutesAlphaSearchRejectsUnsupportedGroup(t *testing.T) {
 	router := newGatewayRoutesTestRouter(service.PlatformGrok)
 	req := httptest.NewRequest(http.MethodPost, "/v1/alpha/search", strings.NewReader(`{"model":"gpt-5.6-sol"}`))

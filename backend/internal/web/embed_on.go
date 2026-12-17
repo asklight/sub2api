@@ -379,6 +379,7 @@ func shouldBypassEmbeddedFrontend(path string) bool {
 		trimmed == "/embeddings" ||
 		trimmed == "/messages/count_tokens" ||
 		trimmed == "/alpha/search" ||
+		trimmed == "/tools/search" ||
 		trimmed == "/web_search" ||
 		trimmed == "/x_search" ||
 		trimmed == "/tts" ||
