@@ -30,7 +30,11 @@
             <template v-if="current">
               <div class="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm">
                 <span class="rounded-full bg-primary-50 px-3 py-1.5 font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.streak', { count: current.streak }) }}</span>
-                <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.maxLoss', { amount: money(current.cost + current.max_bomb) }) }}</span>
+                <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.maxLoss', { amount: money(firstFree ? 0 : current.cost + current.max_bomb) }) }}</span>
+              </div>
+              <div v-if="current.high_balance_bomb_probability != null && status.high_balance_threshold" class="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-900/20 dark:text-amber-200" aria-live="polite">
+                <strong>{{ firstFree ? t('slots.bombGuaranteed') : t('slots.bombNow', { value: percent(poolBomb / 100) }) }}</strong>
+                {{ t('slots.balanceRule', { amount: money(status.high_balance_threshold), base: percent(current.base_bomb_probability / 100), high: percent(current.high_balance_bomb_probability / 100) }) }}
               </div>
               <p v-if="!status.enabled" class="mb-4 text-sm text-gray-500">{{ t('slots.disabled') }}</p>
               <p v-if="unresolved" class="mb-4 text-sm text-amber-600 dark:text-amber-400">{{ t('slots.uncertain') }}</p>
@@ -95,7 +99,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import { slotsAPI, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import { extractApiErrorMessage } from '@/utils/apiError'
+import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 
 const { t, locale } = useI18n(), app = useAppStore(), auth = useAuthStore()
 const status = ref<SlotStatus | null>(null), latest = ref<SlotRound | null>(null)
@@ -103,11 +107,14 @@ const selected = ref<SlotTier['id']>('free')
 const loading = ref(false), spinning = ref(false), settling = ref(false)
 const error = ref(''), settleError = ref(''), batchLeft = ref(0)
 const clock = ref(Date.now()), offset = ref(0)
-const unresolved = ref<{ tier: SlotTier['id']; key: string } | null>(null)
+const unresolved = ref<{ tier: SlotTier['id']; key: string; bomb?: number } | null>(null)
+let batchBomb = 0
 const storageKey = () => `slots-round-${auth.user?.id ?? 'current'}`
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 const current = computed(() => status.value?.tiers.find(tier => tier.id === selected.value))
+const firstFree = computed(() => current.value?.id === 'free' && current.value.remaining === current.value.daily_limit)
+const poolBomb = computed(() => current.value?.outcomes.find(o => o.kind === 'bomb')?.probability ?? 0)
 const pending = computed(() => status.value?.pending ?? null)
 const seconds = computed(() => pending.value ? Math.max(0, Math.ceil((Date.parse(pending.value.expires_at) - clock.value - offset.value) / 1000)) : 0)
 const locked = computed(() => spinning.value || settling.value || !!pending.value || batchLeft.value > 0 || !!unresolved.value)
@@ -140,22 +147,29 @@ async function load() {
 async function refreshBalance() { try { await auth.refreshUser() } catch { app.showWarning(t('slots.refreshFailed')) } }
 function start(count: number) {
   if (!canPlay.value) return
+  batchBomb = poolBomb.value
   batchLeft.value = unresolved.value ? 1 : Math.min(count, current.value?.remaining ?? 0)
   void nextRound()
 }
 async function nextRound() {
   if (!active || batchLeft.value <= 0 || pending.value || spinning.value) return
+  if (!unresolved.value && poolBomb.value !== batchBomb) {
+    batchLeft.value = 0
+    error.value = t('slots.oddsChanged')
+    return
+  }
   spinning.value = true; error.value = ''; batchLeft.value--
-  const request = unresolved.value ?? { tier: selected.value, key: crypto.randomUUID() }
+  const request = unresolved.value ?? { tier: selected.value, key: crypto.randomUUID(), bomb: batchBomb }
   remember(request)
   try {
-    const r = await slotsAPI.spin(request.tier, request.key)
+    const r = await slotsAPI.spin(request.tier, request.key, request.bomb)
     remember(null); latest.value = r
     if (status.value) { status.value.balance = r.balance_after; status.value.pending = r.status === 'pending' ? r : null }
     await load(); await refreshBalance()
   } catch (e) {
-    error.value = extractApiErrorMessage(e, t('slots.actionFailed')); batchLeft.value = 0
-    if (isAxiosError(e) && e.response && e.response.status >= 400 && e.response.status < 500) remember(null)
+    error.value = extractApiErrorMessage(e, t('slots.actionFailed'), { SLOT_ODDS_CHANGED: t('slots.oddsChanged') })
+    batchLeft.value = 0
+    if (extractApiErrorCode(e) === 'SLOT_ODDS_CHANGED' || (isAxiosError(e) && e.response && e.response.status >= 400 && e.response.status < 500)) remember(null)
     // Keep the request ID until the server confirms the result, even after a lost response.
     await load()
   } finally { spinning.value = false }

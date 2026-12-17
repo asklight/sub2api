@@ -46,6 +46,53 @@ func slotCheckBalance(t *testing.T, db *sql.DB, uid int64, want float64) {
 	}
 }
 
+func TestSlotBalanceRuleStatusAndSpin(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx, now := context.Background(), slotNow()
+	if _, err := repo.Config(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE slot_settings SET config=config-'high_balance_enabled'-'high_balance_threshold' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	c, err := repo.Config(ctx)
+	if err != nil || c.HighBalanceEnabled || c.HighBalanceThreshold != 200 {
+		t.Fatalf("legacy settings: %+v %v", c, err)
+	}
+	base, high := 100, 750
+	c.HighBalanceEnabled = true
+	c.HighBalanceThreshold = 9.99
+	c.Tiers[1].HighBalanceBombProbability = &high
+	if err := repo.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	s, err := repo.Status(ctx, 1, now)
+	if err != nil || s.HighBalanceThreshold != 9.99 || s.Tiers[1].BaseBombProbability != base || s.Tiers[1].BombProbability() != high || s.Tiers[2].BombProbability() != base {
+		t.Fatalf("unexpected odds: %+v %v", s, err)
+	}
+	req := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedBombProbability: &base}
+	noDraw := func(int) (int, error) { t.Fatal("unexpected draw"); return 0, nil }
+	if _, err = repo.Spin(ctx, 1, req, now, noDraw); err != service.ErrSlotOddsChanged {
+		t.Fatalf("stale pool accepted: %v", err)
+	}
+	slotCheckBalance(t, db, 1, 10)
+	req.ExpectedBombProbability = &high
+	v, err := repo.Spin(ctx, 1, req, now, slotFixed(9300))
+	if err != nil || v.Outcome != "bomb" || v.Bomb != .15 {
+		t.Fatalf("pre-fee pool or post-fee penalty: %+v %v", v, err)
+	}
+	retry, err := repo.Spin(ctx, 1, req, now, noDraw)
+	if err != nil || retry.ID != v.ID {
+		t.Fatalf("retry did not return original round: %+v %v", retry, err)
+	}
+	slotCheckBalance(t, db, 1, 4.85)
+	s, err = repo.Status(ctx, 1, now)
+	if err != nil || s.Tiers[1].BombProbability() != base || s.Tiers[1].Remaining != 4 {
+		t.Fatalf("odds after crossing below threshold: %+v %v", s, err)
+	}
+}
+
 func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
 	db := slotTestDB(t)
 	repo := NewSlotRepository(db)
@@ -61,7 +108,7 @@ func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			v, e := repo.Spin(ctx, 1, "free", key, now, slotFixed(0))
+			v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: key}, now, slotFixed(0))
 			if e != nil {
 				t.Error(e)
 				return
@@ -107,7 +154,7 @@ func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
 	if _, e = repo.Settle(ctx, 2, id, "collect", now, slotFixed(0)); e != service.ErrSlotNotFound {
 		t.Fatalf("cross-user access: %v", e)
 	}
-	if _, e = repo.Spin(ctx, 1, "premium", key, now, slotFixed(0)); e != service.ErrSlotRequest {
+	if _, e = repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "premium", RequestID: key}, now, slotFixed(0)); e != service.ErrSlotRequest {
 		t.Fatalf("key reused for another tier: %v", e)
 	}
 }
@@ -116,14 +163,14 @@ func TestSlotPendingRewardBlocksAllTiersAndFailedDoublePreservesStake(t *testing
 	repo := NewSlotRepository(db)
 	ctx := context.Background()
 	now := slotNow()
-	v, e := repo.Spin(ctx, 1, "normal", uuid.NewString(), now, slotFixed(8000))
+	v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(8000))
 	if e != nil {
 		t.Fatal(e)
 	}
 	if v.Reward != 5 || v.Principal != 5 || v.BalanceAfter != 10 {
 		t.Fatalf("wrong pending prize: %+v", v)
 	}
-	if _, e = repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0)); e != service.ErrSlotPending {
+	if _, e = repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0)); e != service.ErrSlotPending {
 		t.Fatalf("allowed another spin: %v", e)
 	}
 	if _, e = repo.Settle(ctx, 1, v.ID, "double", now, func(int) (int, error) { return 0, fmt.Errorf("entropy failure") }); e == nil {
@@ -151,7 +198,7 @@ func TestSlotExpiryCannotBeDoubledAndSurvivesDisable(t *testing.T) {
 	repo := NewSlotRepository(db)
 	ctx := context.Background()
 	now := slotNow()
-	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+	v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -183,7 +230,7 @@ func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 	ctx := context.Background()
 	now := slotNow()
 	for i := 0; i < 20; i++ {
-		v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+		v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0))
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -193,11 +240,11 @@ func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 			}
 		}
 	}
-	if _, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0)); e != service.ErrSlotLimit {
+	if _, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0)); e != service.ErrSlotLimit {
 		t.Fatalf("daily limit: %v", e)
 	}
 	next := now.Add(24 * time.Hour)
-	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), next, slotFixed(6000))
+	v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, next, slotFixed(6000))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -205,7 +252,7 @@ func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 		t.Fatal(e)
 	}
 	// The second day's win is retained through midnight; the third day's first win makes two.
-	v, e = repo.Spin(ctx, 1, "free", uuid.NewString(), next.Add(24*time.Hour), slotFixed(6000))
+	v, e = repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, next.Add(24*time.Hour), slotFixed(6000))
 	if e != nil || v.Streak != 2 {
 		t.Fatalf("cross-day streak: %+v %v", v, e)
 	}
@@ -213,7 +260,7 @@ func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 		t.Fatal(e)
 	}
 	for i, want := range []float64{49, 45.55, 42.2725} {
-		v, e = repo.Spin(ctx, 3, "premium", uuid.NewString(), now, slotFixed(9999))
+		v, e = repo.Spin(ctx, 3, service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString()}, now, slotFixed(9999))
 		if e != nil || v.Bomb != want {
 			t.Fatalf("bomb %d: %+v %v", i, v, e)
 		}
@@ -223,7 +270,7 @@ func TestSlotDailyLimitUncappedBombsAndStreakCrossMidnight(t *testing.T) {
 	if e != nil || math.Abs(s.Tiers[2].BombUsed-136.8225) > 1e-7 || math.Abs(s.Tiers[2].MaxBomb-39.158875) > 1e-7 {
 		t.Fatalf("bomb totals must not reduce the next penalty: %+v %v", s, e)
 	}
-	if _, e = repo.Spin(ctx, 2, "normal", uuid.NewString(), now, func(int) (int, error) { t.Error("insufficient balance drew outcome"); return 0, nil }); e != service.ErrSlotBalance {
+	if _, e = repo.Spin(ctx, 2, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, func(int) (int, error) { t.Error("insufficient balance drew outcome"); return 0, nil }); e != service.ErrSlotBalance {
 		t.Fatalf("balance check: %v", e)
 	}
 	s, e = repo.Status(ctx, 2, now)
@@ -236,7 +283,7 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 	repo := NewSlotRepository(db)
 	ctx := context.Background()
 	now := slotNow()
-	v, e := repo.Spin(ctx, 1, "free", uuid.NewString(), now, slotFixed(0))
+	v, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -248,7 +295,7 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 	if e != nil || s.Pending != nil || s.TodayNet != .5 {
 		t.Fatalf("expiry state: %+v %v", s, e)
 	}
-	paid, e := repo.Spin(ctx, 1, "normal", uuid.NewString(), now.Add(62*time.Second), slotFixed(8000))
+	paid, e := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now.Add(62*time.Second), slotFixed(8000))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -267,7 +314,7 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 	if _, e = db.Exec(`UPDATE users SET balance=100 WHERE id=3`); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = repo.Spin(ctx, 3, "normal", uuid.NewString(), day2, slotFixed(9999)); e != nil {
+	if _, e = repo.Spin(ctx, 3, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, day2, slotFixed(9999)); e != nil {
 		t.Fatal(e)
 	}
 	allStats, e := repo.Stats(ctx, "2026-12-08", "all")

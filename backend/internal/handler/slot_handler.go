@@ -37,15 +37,12 @@ func (h *SlotHandler) Spin(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Tier      string `json:"tier" binding:"required"`
-		RequestID string `json:"request_id" binding:"required"`
-	}
+	var req service.SlotSpinRequest
 	if e := c.ShouldBindJSON(&req); e != nil {
 		response.ErrorFrom(c, service.ErrSlotRequest)
 		return
 	}
-	v, e := h.svc.Spin(c.Request.Context(), uid, req.Tier, req.RequestID)
+	v, e := h.svc.Spin(c.Request.Context(), uid, req)
 	if e != nil {
 		response.ErrorFrom(c, e)
 		return

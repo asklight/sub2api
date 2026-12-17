@@ -20,7 +20,11 @@ const button = (name: string) => wrapper!.findAll('button').find(b => b.text() =
 async function render() { wrapper = mount(SlotsView, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { slots } } })] } }); await flushPromises() }
 beforeEach(() => {
   vi.clearAllMocks(); sessionStorage.clear()
-  state = { enabled: true, today: '2026-12-07', timezone: 'Asia/Shanghai', server_time: new Date().toISOString(), balance: 100, today_net: 0, pending: null, records: [], tiers: [{ id: 'free', cost: 0, daily_limit: 20, bomb_rate: .02, first_reward: .5, streak_bonuses: [1, 2.5, 10], outcomes: [{ id: 'small', kind: 'win', probability: 10000, reward: .5 }], remaining: 20, streak: 0, bomb_used: 0, max_bomb: 2 }] }
+  state = { enabled: true, today: '2026-12-07', timezone: 'Asia/Shanghai', server_time: new Date().toISOString(), balance: 100, today_net: 0, pending: null, records: [], tiers: [{ id: 'free', cost: 0, daily_limit: 20, bomb_rate: .02, base_bomb_probability: 300, first_reward: .5, streak_bonuses: [1, 2.5, 10], outcomes: [
+    { id: 'miss', kind: 'miss', probability: 4700, reward: 0 },
+    { id: 'small', kind: 'win', probability: 5000, reward: .5 },
+    { id: 'bomb', kind: 'bomb', probability: 300, reward: 0 }
+  ], remaining: 20, streak: 0, bomb_used: 0, max_bomb: 2 }] }
   api.status.mockImplementation(async () => structuredClone({ ...state, server_time: new Date().toISOString() }))
   api.spin.mockImplementation(async (_tier: string, key: string) => { const r = pending(api.spin.mock.calls.length); r.request_id = key; state.pending = r; state.records.unshift(r); return structuredClone(r) })
   api.settle.mockImplementation(async (id: number, action: string) => { const r = state.records.find(r => r.id === id)!; r.status = action === 'double' ? 'double_lost' : 'collected'; r.awarded = action === 'double' ? 0 : .5; state.pending = null; return structuredClone(r) })
@@ -28,6 +32,39 @@ beforeEach(() => {
 afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.useRealTimers() })
 
 describe('Lucky Slots reward flow', () => {
+  it('shows the guarantee and stops a batch when collecting a prize raises the bomb chance', async () => {
+    state.high_balance_threshold = 200
+    state.balance = 200
+    const tier = state.tiers[0]
+    tier.high_balance_bomb_probability = 825
+    await render()
+    expect(wrapper!.text()).toContain('first free spin today has a 0% bomb chance')
+    expect(wrapper!.text()).toContain('8.25% above $200.00 and 3% otherwise')
+    await button('5 free spins').trigger('click')
+    await flushPromises()
+    expect(api.spin.mock.calls[0][2]).toBe(300)
+    tier.remaining--
+    state.balance = 200.5
+    tier.outcomes[0].probability = 4175
+    tier.outcomes[2].probability = 825
+    await button('Collect $0.50').trigger('click')
+    await flushPromises()
+    expect(api.spin).toHaveBeenCalledTimes(1)
+    expect(wrapper!.text()).toContain('Current bomb chance is 8.25%')
+    expect(wrapper!.text()).toContain(slots.oddsChanged)
+    await button('Spin').trigger('click')
+    expect(api.spin.mock.calls[1][2]).toBe(825)
+  })
+  it('refreshes changed odds and clears the rejected request without automatically retrying', async () => {
+    api.spin.mockRejectedValueOnce({ status: 409, reason: 'SLOT_ODDS_CHANGED' })
+    await render()
+    await button('Spin').trigger('click')
+    await flushPromises()
+    expect(api.status).toHaveBeenCalledTimes(2)
+    expect(api.spin).toHaveBeenCalledTimes(1)
+    expect(wrapper!.text()).toContain(slots.oddsChanged)
+    expect(sessionStorage.getItem('slots-round-42')).toBeNull()
+  })
   it('pauses a five-spin batch at each reward and resumes only after settlement', async () => {
     await render(); await button('5 free spins').trigger('click'); await flushPromises()
     expect(api.spin).toHaveBeenCalledTimes(1)
@@ -60,7 +97,7 @@ describe('Lucky Slots reward flow', () => {
     const key = api.spin.mock.calls[0][1]
     wrapper!.unmount(); wrapper = undefined
     await render(); await button('Retry this round').trigger('click'); await flushPromises()
-    expect(api.spin.mock.calls[1]).toEqual(['free', key])
+    expect(api.spin.mock.calls[1]).toEqual(['free', key, 300])
     expect(sessionStorage.getItem('slots-round-42')).toBeNull()
   })
 })

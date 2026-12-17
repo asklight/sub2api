@@ -41,7 +41,8 @@ func (r *slotRepository) Config(ctx context.Context) (service.SlotConfig, error)
 		}
 		e = r.db.QueryRowContext(ctx, `SELECT config FROM slot_settings WHERE id=1`).Scan(&data)
 	}
-	var c service.SlotConfig
+	// Settings stored before the balance rule have neither field. Keep it off.
+	c := service.SlotConfig{HighBalanceThreshold: service.DefaultSlotBalanceThreshold}
 	if e != nil {
 		return c, e
 	}
@@ -125,12 +126,12 @@ func expireSlot(ctx context.Context, tx *sql.Tx, uid int64, now time.Time) error
 	}
 	return settleSlot(ctx, tx, uid, v, "collect", now, nil)
 }
-func (r *slotRepository) Spin(ctx context.Context, uid int64, tier, key string, now time.Time, draw func(int) (int, error)) (*service.SlotRound, error) {
-	id, e := uuid.Parse(key)
+func (r *slotRepository) Spin(ctx context.Context, uid int64, req service.SlotSpinRequest, now time.Time, draw func(int) (int, error)) (*service.SlotRound, error) {
+	id, e := uuid.Parse(req.RequestID)
 	if e != nil || id == uuid.Nil {
 		return nil, service.ErrSlotRequest
 	}
-	key = id.String()
+	tier, key := req.Tier, id.String()
 	if _, e = r.Config(ctx); e != nil {
 		return nil, e
 	}
@@ -191,7 +192,12 @@ func (r *slotRepository) Spin(ctx context.Context, uid int64, tier, key string, 
 	if selected == nil {
 		return nil, service.ErrSlotRequest
 	}
-	t := *selected
+	t := c.TierForBalance(*selected, balance)
+	// A stale page must not spin at unexpected odds. Retries of existing rounds
+	// return above, even if the first attempt changed the user's balance.
+	if req.ExpectedBombProbability != nil && *req.ExpectedBombProbability != t.BombProbability() {
+		return nil, service.ErrSlotOddsChanged
+	}
 	day := slotDay(now)
 	_, e = tx.ExecContext(ctx, `INSERT INTO user_slot_state(user_id,tier,play_date) VALUES($1,$2,$3::date) ON CONFLICT(user_id,tier) DO UPDATE SET plays=CASE WHEN user_slot_state.play_date=EXCLUDED.play_date THEN user_slot_state.plays ELSE 0 END,bomb_used=CASE WHEN user_slot_state.play_date=EXCLUDED.play_date THEN user_slot_state.bomb_used ELSE 0 END,play_date=EXCLUDED.play_date`, uid, tier, day)
 	if e != nil {
@@ -272,8 +278,15 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 	if e = tx.QueryRowContext(ctx, `SELECT balance FROM users WHERE id=$1`, uid).Scan(&s.Balance); e != nil {
 		return nil, e
 	}
+	if c.HighBalanceEnabled {
+		s.HighBalanceThreshold = c.HighBalanceThreshold
+	}
 	for _, t := range c.Tiers {
-		v := service.SlotTierStatus{SlotTier: t, Remaining: t.DailyLimit}
+		v := service.SlotTierStatus{
+			SlotTier:            c.TierForBalance(t, s.Balance),
+			BaseBombProbability: t.BombProbability(),
+			Remaining:           t.DailyLimit,
+		}
 		var date string
 		var plays int
 		e = tx.QueryRowContext(ctx, `SELECT play_date::text,plays,streak,bomb_used FROM user_slot_state WHERE user_id=$1 AND tier=$2`, uid, t.ID).Scan(&date, &plays, &v.Streak, &v.BombUsed)

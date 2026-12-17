@@ -262,6 +262,38 @@
             <Toggle v-model="config.enabled" :disabled="saving" />
             <button type="submit" class="btn btn-primary btn-sm" :disabled="saving">{{ saving ? t('slots.loading') : t('slots.save') }}</button>
           </div>
+          <div class="w-full space-y-2 border-t border-gray-100 pt-3 dark:border-dark-700">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span class="text-sm font-medium text-gray-900 dark:text-white">{{ t('slots.highBalance') }}</span>
+              <Toggle :model-value="config.high_balance_enabled" :aria-label="t('slots.highBalance')" :disabled="saving" @update:model-value="toggleHighBalance" />
+              <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.highBalanceHint') }}</span>
+            </div>
+            <div v-if="config.high_balance_enabled" class="grid grid-cols-2 gap-2.5 text-xs text-gray-600 dark:text-dark-300 lg:grid-cols-4">
+              <label>
+                {{ t('slots.balanceThreshold') }}
+                <input v-model.number="config.high_balance_threshold" name="high_balance_threshold" type="number" min="0.01" max="10000" step="0.01" required :disabled="saving" class="input mt-1 w-full !px-2.5 !py-1.5 text-xs" />
+              </label>
+              <label v-for="tier in config.tiers" :key="tier.id">
+                {{ t('slots.highBombInput', { tier: t(`slots.${tier.id}`) }) }}
+                <input
+                  :name="`high_bomb_${tier.id}`"
+                  :value="tier.high_balance_bomb_probability == null ? '' : tier.high_balance_bomb_probability / 100"
+                  :placeholder="t('slots.followBase', { value: bombRange(tier).min / 100 })"
+                  type="number"
+                  :min="bombRange(tier).min / 100"
+                  :max="bombRange(tier).max / 100"
+                  step="0.01"
+                  :disabled="saving"
+                  :aria-invalid="!validHighBomb(tier)"
+                  class="input mt-1 w-full !px-2.5 !py-1.5 text-xs"
+                  @input="setHighBomb(tier, $event)"
+                />
+                <span class="mt-1 block text-[11px]" :class="validHighBomb(tier) ? 'text-gray-500 dark:text-dark-400' : 'text-red-600 dark:text-red-400'">
+                  {{ t('slots.bombRange', { min: bombRange(tier).min / 100, max: bombRange(tier).max / 100 }) }}
+                </span>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div v-for="tier in config.tiers" :key="tier.id" class="card space-y-3 p-4 sm:p-5">
@@ -385,6 +417,31 @@ const inputNumber = (event: Event) => Number((event.target as HTMLInputElement).
 const rate = (v: number) => Number((v * 100).toFixed(4))
 const total = (tier: SlotTier) => tier.outcomes.reduce((sum, o) => sum + o.probability, 0)
 const validMoney = (v: number) => Number.isFinite(v) && v >= 0 && v <= 10000 && Math.abs(v * 100 - Math.round(v * 100)) < 0.000001
+function bombRange(tier: SlotTier) {
+  const min = tier.outcomes.find(o => o.kind === 'bomb')?.probability ?? 0
+  const miss = tier.outcomes.find(o => o.kind === 'miss')?.probability ?? 0
+  return { min, max: Math.min(10000, min + miss) }
+}
+function setHighBomb(tier: SlotTier, event: Event) {
+  const input = event.target as HTMLInputElement
+  tier.high_balance_bomb_probability = input.value === '' ? undefined : Math.round(input.valueAsNumber * 100)
+}
+function validHighBomb(tier: SlotTier) {
+  const value = tier.high_balance_bomb_probability
+  const { min, max } = bombRange(tier)
+  return value == null || (Number.isInteger(value) && value >= min && value <= max)
+}
+function toggleHighBalance(enabled: boolean) {
+  const c = config.value
+  if (!c) return
+  c.high_balance_enabled = enabled
+  if (enabled) return
+  // An unfinished input must not block saving after the controls collapse.
+  if (!validMoney(c.high_balance_threshold) || c.high_balance_threshold <= 0) c.high_balance_threshold = 200
+  for (const tier of c.tiers) {
+    if (!validHighBomb(tier)) tier.high_balance_bomb_probability = undefined
+  }
+}
 
 async function load() {
   if (saving.value) return
@@ -409,6 +466,11 @@ async function changeRange(range: SlotStatsRange) {
 }
 async function save() {
   if (!config.value || saving.value) return
+  const { high_balance_enabled, high_balance_threshold, tiers } = config.value
+  if (high_balance_enabled && (!validMoney(high_balance_threshold) || high_balance_threshold <= 0 || !tiers.every(validHighBomb))) {
+    error.value = t('slots.invalidHighBalance')
+    return
+  }
   if (config.value.tiers.some(tier => !Number.isInteger(tier.daily_limit) || tier.daily_limit < 1 || tier.daily_limit > 100 || !Number.isFinite(tier.bomb_rate) || tier.bomb_rate < 0 || tier.bomb_rate > 1 || ![tier.cost, tier.first_reward, ...tier.streak_bonuses, ...tier.outcomes.map(o => o.reward)].every(validMoney) || total(tier) !== 10000 || tier.outcomes.some(o => !Number.isInteger(o.probability) || o.probability < 0 || o.probability > 10000))) { error.value = t('slots.invalidConfig'); return }
   saving.value = true; error.value = ''
   try { config.value = await slotsAPI.saveConfig(config.value); app.showSuccess(t('slots.saved')) }

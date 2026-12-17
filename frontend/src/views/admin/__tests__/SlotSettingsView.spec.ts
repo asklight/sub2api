@@ -16,9 +16,15 @@ vi.mock('@/components/common/Toggle.vue', () => ({
 let wrapper: VueWrapper | undefined
 const sampleConfig: SlotConfig = {
   enabled: true,
+  high_balance_enabled: false,
+  high_balance_threshold: 200,
   tiers: [
     { id: 'free', cost: 0, daily_limit: 20, bomb_rate: 0.06, first_reward: 1, streak_bonuses: [1, 2, 3], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] },
-    { id: 'normal', cost: 5, daily_limit: 5, bomb_rate: 0.09, first_reward: 0, streak_bonuses: [5, 10, 15], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] },
+    { id: 'normal', cost: 5, daily_limit: 5, bomb_rate: 0.09, first_reward: 0, streak_bonuses: [5, 10, 15], outcomes: [
+      { id: 'miss', kind: 'miss', probability: 4500, reward: 0 },
+      { id: 'small', kind: 'win', probability: 5000, reward: 5 },
+      { id: 'bomb', kind: 'bomb', probability: 500, reward: 0 }
+    ] },
     { id: 'premium', cost: 20, daily_limit: 20, bomb_rate: 0.15, first_reward: 0, streak_bonuses: [20, 40, 60], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] }
   ]
 }
@@ -76,6 +82,43 @@ beforeEach(() => {
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
 describe('SlotSettingsView revenue dashboard', () => {
+  it('saves an editable threshold and per-tier odds separately from the base odds and penalty', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    expect(wrapper!.find('[name="high_balance_threshold"]').exists()).toBe(false)
+    await wrapper!.get('[aria-label="高余额炸弹概率"]').setValue(true)
+    const threshold = wrapper!.get<HTMLInputElement>('[name="high_balance_threshold"]')
+    expect(threshold.element.value).toBe('200')
+    await threshold.setValue('250.25')
+    const target = wrapper!.get('[name="high_bomb_normal"]')
+    expect(target.attributes('placeholder')).toBe('沿用 5%')
+    expect(target.attributes('max')).toBe('50')
+    for (const invalid of ['4.99', '50.01']) {
+      await target.setValue(invalid)
+      await wrapper!.get('form').trigger('submit')
+      expect(api.saveConfig).not.toHaveBeenCalled()
+      expect(target.attributes('aria-invalid')).toBe('true')
+    }
+    await target.setValue('8.25')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    const saved = api.saveConfig.mock.calls[0][0] as SlotConfig
+    expect(saved.high_balance_enabled).toBe(true)
+    expect(saved.high_balance_threshold).toBe(250.25)
+    expect(saved.tiers[1]).toEqual({ ...sampleConfig.tiers[1], high_balance_bomb_probability: 825 })
+    expect(saved.tiers[0].high_balance_bomb_probability).toBeUndefined()
+    await target.setValue('')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig.mock.calls[1][0].tiers[1].high_balance_bomb_probability).toBeUndefined()
+    await threshold.setValue('')
+    await wrapper!.get('form').trigger('submit')
+    expect(api.saveConfig).toHaveBeenCalledTimes(2)
+    await wrapper!.get('[aria-label="高余额炸弹概率"]').setValue(false)
+    await wrapper!.get('form').trigger('submit')
+    expect(api.saveConfig.mock.calls[2][0]).toMatchObject({ high_balance_enabled: false, high_balance_threshold: 200 })
+  })
+
   it('switches date ranges and displays platform net, daily trend, and user leaderboard', async () => {
     await render()
     expect(api.stats).toHaveBeenCalledWith('today')

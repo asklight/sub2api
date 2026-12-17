@@ -6,19 +6,21 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"slices"
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
 var (
-	ErrSlotConfig   = infraerrors.BadRequest("SLOT_INVALID_CONFIG", "Invalid slot machine settings")
-	ErrSlotDisabled = infraerrors.Forbidden("SLOT_DISABLED", "The slot machine is disabled")
-	ErrSlotLimit    = infraerrors.Conflict("SLOT_DAILY_LIMIT", "No plays remaining in this tier today")
-	ErrSlotPending  = infraerrors.Conflict("SLOT_PENDING_REWARD", "Please collect your pending reward first")
-	ErrSlotBalance  = infraerrors.BadRequest("SLOT_INSUFFICIENT_BALANCE", "Insufficient available balance")
-	ErrSlotRequest  = infraerrors.BadRequest("SLOT_INVALID_REQUEST", "Invalid slot machine request")
-	ErrSlotNotFound = infraerrors.NotFound("SLOT_NOT_FOUND", "Round not found")
+	ErrSlotConfig      = infraerrors.BadRequest("SLOT_INVALID_CONFIG", "Invalid slot machine settings")
+	ErrSlotDisabled    = infraerrors.Forbidden("SLOT_DISABLED", "The slot machine is disabled")
+	ErrSlotLimit       = infraerrors.Conflict("SLOT_DAILY_LIMIT", "No plays remaining in this tier today")
+	ErrSlotPending     = infraerrors.Conflict("SLOT_PENDING_REWARD", "Please collect your pending reward first")
+	ErrSlotBalance     = infraerrors.BadRequest("SLOT_INSUFFICIENT_BALANCE", "Insufficient available balance")
+	ErrSlotRequest     = infraerrors.BadRequest("SLOT_INVALID_REQUEST", "Invalid slot machine request")
+	ErrSlotOddsChanged = infraerrors.Conflict("SLOT_ODDS_CHANGED", "Bomb probability changed. Review the updated odds and try again.")
+	ErrSlotNotFound    = infraerrors.NotFound("SLOT_NOT_FOUND", "Round not found")
 )
 
 type SlotOutcome struct {
@@ -28,18 +30,23 @@ type SlotOutcome struct {
 	Reward      float64 `json:"reward"`      // Net prize; the paid stake is returned separately.
 }
 type SlotTier struct {
-	ID            string        `json:"id"`
-	Cost          float64       `json:"cost"`
-	DailyLimit    int           `json:"daily_limit"`
-	BombRate      float64       `json:"bomb_rate"`
-	FirstReward   float64       `json:"first_reward"`
-	StreakBonuses []float64     `json:"streak_bonuses"` // At 3, 5 and 7 wins.
-	Outcomes      []SlotOutcome `json:"outcomes"`
+	ID                         string        `json:"id"`
+	Cost                       float64       `json:"cost"`
+	DailyLimit                 int           `json:"daily_limit"`
+	BombRate                   float64       `json:"bomb_rate"`
+	HighBalanceBombProbability *int          `json:"high_balance_bomb_probability,omitempty"` // Basis points. Nil keeps the standard pool.
+	FirstReward                float64       `json:"first_reward"`
+	StreakBonuses              []float64     `json:"streak_bonuses"` // At 3, 5 and 7 wins.
+	Outcomes                   []SlotOutcome `json:"outcomes"`
 }
 type SlotConfig struct {
-	Enabled bool       `json:"enabled"`
-	Tiers   []SlotTier `json:"tiers"`
+	Enabled              bool       `json:"enabled"`
+	HighBalanceEnabled   bool       `json:"high_balance_enabled"`
+	HighBalanceThreshold float64    `json:"high_balance_threshold"`
+	Tiers                []SlotTier `json:"tiers"`
 }
+
+const DefaultSlotBalanceThreshold = 200
 
 func DefaultSlotConfig() SlotConfig {
 	paid := func(cost float64) []SlotOutcome {
@@ -49,7 +56,7 @@ func DefaultSlotConfig() SlotConfig {
 			{"large", "win", 150, 4 * cost}, {"jackpot", "win", 50, 9 * cost}, {"bomb", "bomb", 100, 0},
 		}
 	}
-	return SlotConfig{Enabled: true, Tiers: []SlotTier{
+	return SlotConfig{Enabled: true, HighBalanceThreshold: DefaultSlotBalanceThreshold, Tiers: []SlotTier{
 		{ID: "free", DailyLimit: 20, BombRate: .02, FirstReward: .5, StreakBonuses: []float64{1, 2.5, 10}, Outcomes: []SlotOutcome{
 			{"miss", "miss", 5700, 0}, {"small", "win", 3000, .5}, {"medium", "win", 800, 2.5}, {"large", "win", 150, 10}, {"jackpot", "win", 50, 50}, {"bomb", "bomb", 300, 0},
 		}},
@@ -62,7 +69,7 @@ func validSlotMoney(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 10000 && math.Abs(v*100-math.Round(v*100)) < .000001
 }
 func (c SlotConfig) Validate() error {
-	if len(c.Tiers) != 3 {
+	if len(c.Tiers) != 3 || !validSlotMoney(c.HighBalanceThreshold) || (c.HighBalanceEnabled && c.HighBalanceThreshold < .01) {
 		return ErrSlotConfig
 	}
 	for i, id := range []string{"free", "normal", "premium"} {
@@ -96,8 +103,41 @@ func (c SlotConfig) Validate() error {
 		if total != 10000 {
 			return ErrSlotConfig
 		}
+		if target := t.HighBalanceBombProbability; target != nil {
+			extra := *target - t.BombProbability()
+			if *target < 0 || *target > 10000 || (c.HighBalanceEnabled && (extra < 0 || extra > t.Outcomes[0].Probability)) {
+				return ErrSlotConfig
+			}
+		}
 	}
 	return nil
+}
+
+// Validate fixes the first and last outcomes to miss and bomb for every tier.
+func (t SlotTier) BombProbability() int {
+	return t.Outcomes[len(t.Outcomes)-1].Probability
+}
+
+// TierForBalance uses the pre-entry balance. Only misses can become bombs.
+// Keep the configured pool intact for other users and for subsequent rounds.
+func (c SlotConfig) TierForBalance(t SlotTier, balance float64) SlotTier {
+	if !c.HighBalanceEnabled || t.HighBalanceBombProbability == nil || *t.HighBalanceBombProbability == t.BombProbability() {
+		t.HighBalanceBombProbability = nil
+		return t
+	}
+	if balance > c.HighBalanceThreshold {
+		extra := *t.HighBalanceBombProbability - t.BombProbability()
+		t.Outcomes = slices.Clone(t.Outcomes)
+		t.Outcomes[0].Probability -= extra
+		t.Outcomes[len(t.Outcomes)-1].Probability += extra
+	}
+	return t
+}
+
+type SlotSpinRequest struct {
+	Tier                    string `json:"tier" binding:"required"`
+	RequestID               string `json:"request_id" binding:"required"`
+	ExpectedBombProbability *int   `json:"expected_bomb_probability"`
 }
 
 type SlotRound struct {
@@ -121,21 +161,23 @@ type SlotRound struct {
 }
 type SlotTierStatus struct {
 	SlotTier
-	Remaining int     `json:"remaining"`
-	Streak    int     `json:"streak"`
-	BombUsed  float64 `json:"bomb_used"`
-	MaxBomb   float64 `json:"max_bomb"`
+	BaseBombProbability int     `json:"base_bomb_probability"`
+	Remaining           int     `json:"remaining"`
+	Streak              int     `json:"streak"`
+	BombUsed            float64 `json:"bomb_used"`
+	MaxBomb             float64 `json:"max_bomb"`
 }
 type SlotStatus struct {
-	Enabled    bool             `json:"enabled"`
-	Today      string           `json:"today"`
-	Timezone   string           `json:"timezone"`
-	ServerTime time.Time        `json:"server_time"`
-	Balance    float64          `json:"balance"`
-	TodayNet   float64          `json:"today_net"`
-	Tiers      []SlotTierStatus `json:"tiers"`
-	Pending    *SlotRound       `json:"pending"`
-	Records    []SlotRound      `json:"records"`
+	Enabled              bool             `json:"enabled"`
+	HighBalanceThreshold float64          `json:"high_balance_threshold,omitempty"`
+	Today                string           `json:"today"`
+	Timezone             string           `json:"timezone"`
+	ServerTime           time.Time        `json:"server_time"`
+	Balance              float64          `json:"balance"`
+	TodayNet             float64          `json:"today_net"`
+	Tiers                []SlotTierStatus `json:"tiers"`
+	Pending              *SlotRound       `json:"pending"`
+	Records              []SlotRound      `json:"records"`
 }
 type SlotTierStats struct {
 	Tier              string  `json:"tier"`
@@ -205,7 +247,7 @@ type SlotRepository interface {
 	Config(context.Context) (SlotConfig, error)
 	SaveConfig(context.Context, SlotConfig) error
 	Status(context.Context, int64, time.Time) (*SlotStatus, error)
-	Spin(context.Context, int64, string, string, time.Time, func(int) (int, error)) (*SlotRound, error)
+	Spin(context.Context, int64, SlotSpinRequest, time.Time, func(int) (int, error)) (*SlotRound, error)
 	Settle(context.Context, int64, int64, string, time.Time, func(int) (int, error)) (*SlotRound, error)
 	ExpiredUsers(context.Context, time.Time) ([]int64, error)
 	Stats(context.Context, string, string) (*SlotStats, error)
@@ -331,8 +373,8 @@ func (s *SlotService) Status(ctx context.Context, uid int64) (*SlotStatus, error
 	}
 	return v, e
 }
-func (s *SlotService) Spin(ctx context.Context, uid int64, tier, key string) (*SlotRound, error) {
-	v, e := s.repo.Spin(ctx, uid, tier, key, s.now(), slotRandom)
+func (s *SlotService) Spin(ctx context.Context, uid int64, req SlotSpinRequest) (*SlotRound, error) {
+	v, e := s.repo.Spin(ctx, uid, req, s.now(), slotRandom)
 	if e == nil {
 		s.invalidate(ctx, uid)
 	}

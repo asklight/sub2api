@@ -37,6 +37,86 @@ func TestSlotConfigAndPoolProbabilities(t *testing.T) {
 		t.Fatal("accepted fractional cent")
 	}
 }
+func TestSlotHighBalancePools(t *testing.T) {
+	c := DefaultSlotConfig()
+	if c.HighBalanceEnabled || c.HighBalanceThreshold != 200 {
+		t.Fatal("new installations must keep the standard pool")
+	}
+	for i := range c.Tiers {
+		target := 765 + i
+		c.Tiers[i].HighBalanceBombProbability = &target
+	}
+	for _, tier := range c.Tiers {
+		if got := c.TierForBalance(tier, 500); got.BombProbability() != tier.BombProbability() || got.HighBalanceBombProbability != nil {
+			t.Fatal("disabled setting changed the pool")
+		}
+	}
+	c.HighBalanceEnabled = true
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tier := range c.Tiers {
+		base, miss := tier.BombProbability(), tier.Outcomes[0].Probability
+		for _, balance := range []float64{199.99, 200, 200.00000001, 210} {
+			pool := c.TierForBalance(tier, balance)
+			wantBomb := base
+			if balance > 200 {
+				wantBomb = *tier.HighBalanceBombProbability
+			}
+			counts := map[string]int{}
+			for roll := 0; roll < 10000; roll++ {
+				counts[SlotResult(pool, roll, 1, 0, balance).Outcome]++
+			}
+			for _, o := range tier.Outcomes {
+				want := o.Probability
+				switch o.ID {
+				case "miss":
+					want = miss - (wantBomb - base)
+				case "bomb":
+					want = wantBomb
+				}
+				if counts[o.ID] != want {
+					t.Fatalf("%s at %v: %s got %d want %d", tier.ID, balance, o.ID, counts[o.ID], want)
+				}
+			}
+			if tier.BombProbability() != base || tier.Outcomes[0].Probability != miss {
+				t.Fatal("changed the original pool")
+			}
+		}
+	}
+	free := c.TierForBalance(c.Tiers[0], 201)
+	if v := SlotResult(free, 9600, 0, 0, 201); v.Outcome != "guaranteed" || v.Bomb != 0 {
+		t.Fatalf("lost the first free guarantee: %+v", v)
+	}
+	c.Tiers[1].HighBalanceBombProbability = nil
+	if c.TierForBalance(c.Tiers[1], 1000).BombProbability() != 100 {
+		t.Fatal("unset tier did not inherit its base odds")
+	}
+}
+
+func TestSlotHighBalanceValidation(t *testing.T) {
+	c := DefaultSlotConfig()
+	c.HighBalanceEnabled = true
+	for _, threshold := range []float64{0, -1, .001, math.NaN(), math.Inf(1), 10001} {
+		c.HighBalanceThreshold = threshold
+		if c.Validate() != ErrSlotConfig {
+			t.Fatalf("accepted threshold %v", threshold)
+		}
+	}
+	c.HighBalanceThreshold = 250.25
+	for _, target := range []int{-1, 99, 4801, 10001} {
+		c.Tiers[1].HighBalanceBombProbability = &target
+		if c.Validate() != ErrSlotConfig {
+			t.Fatalf("accepted invalid target %d", target)
+		}
+	}
+	maximum := 4800
+	c.Tiers[1].HighBalanceBombProbability = &maximum
+	if c.Validate() != nil || c.TierForBalance(c.Tiers[1], 250.25).BombProbability() != 100 || c.TierForBalance(c.Tiers[1], 250.26).Outcomes[0].Probability != 0 {
+		t.Fatal("full miss allocation or custom threshold failed")
+	}
+}
+
 func TestSlotFirstGuaranteeAndCrossDayStreakRules(t *testing.T) {
 	c := DefaultSlotConfig()
 	free := c.Tiers[0]
