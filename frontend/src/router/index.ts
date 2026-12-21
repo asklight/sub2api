@@ -768,6 +768,18 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/admin/CheckinSettingsView.vue'),
     meta: { requiresAuth: true, requiresAdmin: true, title: 'Check-in Settings', titleKey: 'checkin.adminTitle', descriptionKey: 'checkin.adminDescription' }
   },
+  {
+    path: '/relief',
+    name: 'Relief',
+    component: () => import('@/views/user/ReliefView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, title: 'Emergency Relief', titleKey: 'relief.title', descriptionKey: 'relief.description' }
+  },
+  {
+    path: '/admin/relief',
+    name: 'ReliefSettings',
+    component: () => import('@/views/admin/ReliefSettingsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Relief Management', titleKey: 'relief.adminTitle', descriptionKey: 'relief.adminDescription' }
+  },
   // ==================== 404 Not Found ====================
   {
     path: '/:pathMatch(.*)*',

@@ -43,6 +43,10 @@ func RegisterAdminRoutes(
 			admin.GET("/checkin/settings", h.Checkin.GetConfig)
 			admin.PUT("/checkin/settings", h.Checkin.SaveConfig)
 		}
+		if h.Relief != nil {
+			admin.GET("/relief", h.Relief.Admin)
+			admin.PUT("/relief/settings", h.Relief.SaveConfig)
+		}
 		registerAdminComplianceRoutes(admin, h)
 
 		// 仪表盘

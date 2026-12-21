@@ -8,11 +8,13 @@ import batchImage from './batchImage'
 import admin from './admin'
 import misc from './misc'
 import checkin from './checkin'
+import relief from './relief'
 import slots from './slots'
 import tutorial from './tutorial'
 
 export default {
   checkin,
+  relief,
   slots,
   tutorial,
   adminAccessKeys,

@@ -39,6 +39,12 @@ func RegisterUserRoutes(
 			checkin.POST("", h.Checkin.Normal)
 			checkin.POST("/luck", h.Checkin.Luck)
 		}
+		if h.Relief != nil {
+			relief := authenticated.Group("/relief")
+			relief.GET("/status", h.Relief.Status)
+			relief.POST("/borrow", h.Relief.Borrow)
+			relief.POST("/repay", h.Relief.Repay)
+		}
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)

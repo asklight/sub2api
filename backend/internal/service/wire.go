@@ -988,6 +988,7 @@ var ProviderSet = wire.NewSet(
 	NewAffiliateService,
 	NewCheckinService,
 	NewSlotService,
+	NewReliefService,
 	ProvidePaymentConfigService,
 	ProvidePaymentService,
 	ProvidePaymentOrderExpiryService,

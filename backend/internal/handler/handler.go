@@ -55,6 +55,7 @@ type Handlers struct {
 	Redeem           *RedeemHandler
 	Checkin          *CheckinHandler
 	Slot             *SlotHandler
+	Relief           *ReliefHandler
 	Subscription     *SubscriptionHandler
 	Announcement     *AnnouncementHandler
 	ChannelMonitor   *ChannelMonitorUserHandler
