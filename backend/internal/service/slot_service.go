@@ -3,6 +3,9 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"log/slog"
 	"math"
 	"math/big"
@@ -30,23 +33,81 @@ type SlotOutcome struct {
 	Reward      float64 `json:"reward"`      // Net prize; the paid stake is returned separately.
 }
 type SlotTier struct {
-	ID                         string        `json:"id"`
-	Cost                       float64       `json:"cost"`
-	DailyLimit                 int           `json:"daily_limit"`
-	BombRate                   float64       `json:"bomb_rate"`
-	HighBalanceBombProbability *int          `json:"high_balance_bomb_probability,omitempty"` // Basis points. Nil keeps the standard pool.
-	FirstReward                float64       `json:"first_reward"`
-	StreakBonuses              []float64     `json:"streak_bonuses"` // At 3, 5 and 7 wins.
-	Outcomes                   []SlotOutcome `json:"outcomes"`
+	ID                          string        `json:"id"`
+	Cost                        float64       `json:"cost"`
+	DailyLimit                  int           `json:"daily_limit"`
+	BombRate                    float64       `json:"bomb_rate"`
+	LowBalanceBombProbability   *int          `json:"low_balance_bomb_probability,omitempty"`
+	HighBalanceBombProbability  *int          `json:"high_balance_bomb_probability,omitempty"` // Basis points. Nil keeps the standard pool.
+	SuperBalanceBombProbability *int          `json:"super_balance_bomb_probability,omitempty"`
+	LowBalanceBombRate          *float64      `json:"low_balance_bomb_rate,omitempty"`
+	HighBalanceBombRate         *float64      `json:"high_balance_bomb_rate,omitempty"`
+	SuperBalanceBombRate        *float64      `json:"super_balance_bomb_rate,omitempty"`
+	FirstReward                 float64       `json:"first_reward"`
+	StreakBonuses               []float64     `json:"streak_bonuses"` // At 3, 5 and 7 wins.
+	Outcomes                    []SlotOutcome `json:"outcomes"`
 }
 type SlotConfig struct {
-	Enabled              bool       `json:"enabled"`
-	HighBalanceEnabled   bool       `json:"high_balance_enabled"`
-	HighBalanceThreshold float64    `json:"high_balance_threshold"`
-	Tiers                []SlotTier `json:"tiers"`
+	Enabled                    bool       `json:"enabled"`
+	HighBalanceEnabled         bool       `json:"high_balance_enabled"`
+	HighBalanceThreshold       float64    `json:"high_balance_threshold"`
+	LowBalanceEnabled          bool       `json:"low_balance_enabled"`
+	LowBalanceThreshold        float64    `json:"low_balance_threshold"`
+	SuperBalanceEnabled        bool       `json:"super_balance_enabled"`
+	SuperBalanceThreshold      float64    `json:"super_balance_threshold"`
+	LowBalanceRewardMultiplier float64    `json:"low_balance_reward_multiplier"`
+	Tiers                      []SlotTier `json:"tiers"`
 }
 
-const DefaultSlotBalanceThreshold = 200
+const (
+	DefaultSlotBalanceThreshold           = 200
+	defaultSlotLowBalanceThreshold        = 50
+	defaultSlotSuperBalanceThreshold      = 500
+	defaultSlotLowBalanceRewardMultiplier = 1.2
+)
+
+const (
+	SlotBalanceRuleBase  = "base"
+	SlotBalanceRuleLow   = "low"
+	SlotBalanceRuleHigh  = "high"
+	SlotBalanceRuleSuper = "super"
+)
+
+type SlotBalanceRule struct {
+	ID               string  `json:"id"`
+	Threshold        float64 `json:"threshold"`
+	BombProbability  int     `json:"bomb_probability"`
+	BombRate         float64 `json:"bomb_rate"`
+	RewardMultiplier float64 `json:"reward_multiplier"`
+}
+
+type SlotEffectiveTier struct {
+	Tier             SlotTier
+	BalanceRule      string
+	RewardMultiplier float64
+	RulesKey         string
+	BalanceRules     []SlotBalanceRule
+}
+
+func defaultSlotConfigScalars() SlotConfig {
+	return SlotConfig{
+		HighBalanceThreshold:       DefaultSlotBalanceThreshold,
+		LowBalanceThreshold:        defaultSlotLowBalanceThreshold,
+		SuperBalanceThreshold:      defaultSlotSuperBalanceThreshold,
+		LowBalanceRewardMultiplier: defaultSlotLowBalanceRewardMultiplier,
+	}
+}
+
+// UnmarshalJSON fills the balance-rule defaults before decoding legacy settings.
+func (c *SlotConfig) UnmarshalJSON(data []byte) error {
+	type slotConfigJSON SlotConfig
+	decoded := slotConfigJSON(defaultSlotConfigScalars())
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*c = SlotConfig(decoded)
+	return nil
+}
 
 func DefaultSlotConfig() SlotConfig {
 	paid := func(cost float64) []SlotOutcome {
@@ -56,21 +117,61 @@ func DefaultSlotConfig() SlotConfig {
 			{"large", "win", 150, 4 * cost}, {"jackpot", "win", 50, 9 * cost}, {"bomb", "bomb", 100, 0},
 		}
 	}
-	return SlotConfig{Enabled: true, HighBalanceThreshold: DefaultSlotBalanceThreshold, Tiers: []SlotTier{
+	c := defaultSlotConfigScalars()
+	c.Enabled = true
+	c.Tiers = []SlotTier{
 		{ID: "free", DailyLimit: 20, BombRate: .02, FirstReward: .5, StreakBonuses: []float64{1, 2.5, 10}, Outcomes: []SlotOutcome{
 			{"miss", "miss", 5700, 0}, {"small", "win", 3000, .5}, {"medium", "win", 800, 2.5}, {"large", "win", 150, 10}, {"jackpot", "win", 50, 50}, {"bomb", "bomb", 300, 0},
 		}},
 		{ID: "normal", Cost: 5, DailyLimit: 5, BombRate: .03, StreakBonuses: []float64{5, 15, 50}, Outcomes: paid(5)},
 		{ID: "premium", Cost: 20, DailyLimit: 20, BombRate: .05, StreakBonuses: []float64{20, 60, 200}, Outcomes: paid(20)},
-	}}
+	}
+	return c
 }
 
 func validSlotMoney(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 10000 && math.Abs(v*100-math.Round(v*100)) < .000001
 }
+func validSlotRate(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1
+}
+func validSlotMultiplier(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 1 && v <= 10 && math.Abs(v*100-math.Round(v*100)) < .000001
+}
+func validSlotThreshold(v float64, enabled bool) bool {
+	return validSlotMoney(v) && (!enabled || v >= .01)
+}
+func validSlotBombTarget(t SlotTier, target *int, enabled bool) bool {
+	if target == nil {
+		return true
+	}
+	if *target < 0 || *target > 10000 {
+		return false
+	}
+	return !enabled || *target <= t.Outcomes[0].Probability+t.BombProbability()
+}
 func (c SlotConfig) Validate() error {
-	if len(c.Tiers) != 3 || !validSlotMoney(c.HighBalanceThreshold) || (c.HighBalanceEnabled && c.HighBalanceThreshold < .01) {
+	if len(c.Tiers) != 3 ||
+		!validSlotThreshold(c.HighBalanceThreshold, c.HighBalanceEnabled) ||
+		!validSlotThreshold(c.LowBalanceThreshold, c.LowBalanceEnabled) ||
+		!validSlotThreshold(c.SuperBalanceThreshold, c.SuperBalanceEnabled) ||
+		!validSlotMultiplier(c.LowBalanceRewardMultiplier) {
 		return ErrSlotConfig
+	}
+	enabledThresholds := make([]float64, 0, 3)
+	if c.LowBalanceEnabled {
+		enabledThresholds = append(enabledThresholds, c.LowBalanceThreshold)
+	}
+	if c.HighBalanceEnabled {
+		enabledThresholds = append(enabledThresholds, c.HighBalanceThreshold)
+	}
+	if c.SuperBalanceEnabled {
+		enabledThresholds = append(enabledThresholds, c.SuperBalanceThreshold)
+	}
+	for i := 1; i < len(enabledThresholds); i++ {
+		if enabledThresholds[i-1] >= enabledThresholds[i] {
+			return ErrSlotConfig
+		}
 	}
 	for i, id := range []string{"free", "normal", "premium"} {
 		t := c.Tiers[i]
@@ -103,14 +204,22 @@ func (c SlotConfig) Validate() error {
 		if total != 10000 {
 			return ErrSlotConfig
 		}
-		if target := t.HighBalanceBombProbability; target != nil {
-			extra := *target - t.BombProbability()
-			if *target < 0 || *target > 10000 || (c.HighBalanceEnabled && (extra < 0 || extra > t.Outcomes[0].Probability)) {
-				return ErrSlotConfig
-			}
+		if !validSlotBombTarget(t, t.LowBalanceBombProbability, c.LowBalanceEnabled) ||
+			!validSlotBombTarget(t, t.HighBalanceBombProbability, c.HighBalanceEnabled) ||
+			!validSlotBombTarget(t, t.SuperBalanceBombProbability, c.SuperBalanceEnabled) {
+			return ErrSlotConfig
+		}
+		if !validSlotPointerRate(t.LowBalanceBombRate) ||
+			!validSlotPointerRate(t.HighBalanceBombRate) ||
+			!validSlotPointerRate(t.SuperBalanceBombRate) {
+			return ErrSlotConfig
 		}
 	}
 	return nil
+}
+
+func validSlotPointerRate(v *float64) bool {
+	return v == nil || validSlotRate(*v)
 }
 
 // Validate fixes the first and last outcomes to miss and bomb for every tier.
@@ -118,26 +227,166 @@ func (t SlotTier) BombProbability() int {
 	return t.Outcomes[len(t.Outcomes)-1].Probability
 }
 
-// TierForBalance uses the pre-entry balance. Only misses can become bombs.
+func (c SlotConfig) slotBalanceOdds(t SlotTier, rule string) (int, float64) {
+	probability, rate := t.BombProbability(), t.BombRate
+	switch rule {
+	case SlotBalanceRuleLow:
+		if t.LowBalanceBombProbability != nil {
+			probability = *t.LowBalanceBombProbability
+		}
+		if t.LowBalanceBombRate != nil {
+			rate = *t.LowBalanceBombRate
+		}
+	case SlotBalanceRuleHigh:
+		if t.HighBalanceBombProbability != nil {
+			probability = *t.HighBalanceBombProbability
+		}
+		if t.HighBalanceBombRate != nil {
+			rate = *t.HighBalanceBombRate
+		}
+	case SlotBalanceRuleSuper:
+		if t.SuperBalanceBombProbability != nil {
+			probability = *t.SuperBalanceBombProbability
+		} else if c.HighBalanceEnabled && t.HighBalanceBombProbability != nil {
+			probability = *t.HighBalanceBombProbability
+		}
+		if t.SuperBalanceBombRate != nil {
+			rate = *t.SuperBalanceBombRate
+		} else if c.HighBalanceEnabled && t.HighBalanceBombRate != nil {
+			rate = *t.HighBalanceBombRate
+		}
+	}
+	return probability, rate
+}
+
+func (c SlotConfig) slotBalanceRulesForTier(t SlotTier) []SlotBalanceRule {
+	rules := make([]SlotBalanceRule, 0, 3)
+	if c.LowBalanceEnabled {
+		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleLow)
+		rules = append(rules, SlotBalanceRule{
+			ID: SlotBalanceRuleLow, Threshold: c.LowBalanceThreshold, BombProbability: probability,
+			BombRate: rate, RewardMultiplier: c.LowBalanceRewardMultiplier,
+		})
+	}
+	if c.HighBalanceEnabled {
+		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleHigh)
+		rules = append(rules, SlotBalanceRule{
+			ID: SlotBalanceRuleHigh, Threshold: c.HighBalanceThreshold, BombProbability: probability,
+			BombRate: rate, RewardMultiplier: 1,
+		})
+	}
+	if c.SuperBalanceEnabled {
+		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleSuper)
+		rules = append(rules, SlotBalanceRule{
+			ID: SlotBalanceRuleSuper, Threshold: c.SuperBalanceThreshold, BombProbability: probability,
+			BombRate: rate, RewardMultiplier: 1,
+		})
+	}
+	return rules
+}
+
+func slotRewardWithMultiplier(reward, multiplier float64) float64 {
+	if multiplier == 1 || reward == 0 {
+		return reward
+	}
+	rewardCents := int64(math.Round(reward * 100))
+	multiplierHundredths := int64(math.Round(multiplier * 100))
+	roundedCents := (rewardCents*multiplierHundredths + 50) / 100
+	return float64(roundedCents) / 100
+}
+
+func slotRulesKey(t SlotTier, balanceRule string, rewardMultiplier float64) string {
+	payload := struct {
+		Tier             string        `json:"tier"`
+		Cost             float64       `json:"cost"`
+		BombRate         float64       `json:"bomb_rate"`
+		FirstReward      float64       `json:"first_reward"`
+		StreakBonuses    []float64     `json:"streak_bonuses"`
+		Outcomes         []SlotOutcome `json:"outcomes"`
+		BalanceRule      string        `json:"balance_rule"`
+		RewardMultiplier float64       `json:"reward_multiplier"`
+	}{
+		Tier: t.ID, Cost: t.Cost, BombRate: t.BombRate, FirstReward: t.FirstReward,
+		StreakBonuses: t.StreakBonuses, Outcomes: t.Outcomes,
+		BalanceRule: balanceRule, RewardMultiplier: rewardMultiplier,
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// ResolveSlotTier uses the pre-entry balance. Only misses can become bombs.
 // Keep the configured pool intact for other users and for subsequent rounds.
+func (c SlotConfig) ResolveSlotTier(t SlotTier, balance float64) SlotEffectiveTier {
+	rule, multiplier := SlotBalanceRuleBase, 1.0
+	switch {
+	case c.SuperBalanceEnabled && balance > c.SuperBalanceThreshold:
+		rule = SlotBalanceRuleSuper
+	case c.HighBalanceEnabled && balance > c.HighBalanceThreshold:
+		rule = SlotBalanceRuleHigh
+	case c.LowBalanceEnabled && balance < c.LowBalanceThreshold:
+		rule = SlotBalanceRuleLow
+		multiplier = c.LowBalanceRewardMultiplier
+	}
+	baseProbability := t.BombProbability()
+	probability, rate := c.slotBalanceOdds(t, rule)
+	effective := t
+	effective.Outcomes = slices.Clone(t.Outcomes)
+	effective.StreakBonuses = slices.Clone(t.StreakBonuses)
+	if probability != baseProbability {
+		extra := probability - baseProbability
+		effective.Outcomes[0].Probability -= extra
+		effective.Outcomes[len(effective.Outcomes)-1].Probability += extra
+	}
+	effective.BombRate = rate
+	if rule == SlotBalanceRuleLow {
+		for i := range effective.Outcomes {
+			if effective.Outcomes[i].Kind == "win" {
+				effective.Outcomes[i].Reward = slotRewardWithMultiplier(effective.Outcomes[i].Reward, multiplier)
+			}
+		}
+		effective.FirstReward = slotRewardWithMultiplier(effective.FirstReward, multiplier)
+	}
+	if !c.HighBalanceEnabled || effective.HighBalanceBombProbability == nil || *effective.HighBalanceBombProbability == baseProbability {
+		effective.HighBalanceBombProbability = nil
+	}
+	return SlotEffectiveTier{
+		Tier: effective, BalanceRule: rule, RewardMultiplier: multiplier,
+		RulesKey: slotRulesKey(effective, rule, multiplier), BalanceRules: c.slotBalanceRulesForTier(t),
+	}
+}
+
 func (c SlotConfig) TierForBalance(t SlotTier, balance float64) SlotTier {
-	if !c.HighBalanceEnabled || t.HighBalanceBombProbability == nil || *t.HighBalanceBombProbability == t.BombProbability() {
-		t.HighBalanceBombProbability = nil
-		return t
+	return c.ResolveSlotTier(t, balance).Tier
+}
+
+func (c SlotConfig) SpinTierForBalance(t SlotTier, balance float64, req SlotSpinRequest) (SlotEffectiveTier, error) {
+	effective := c.ResolveSlotTier(t, balance)
+	if req.ExpectedRulesKey != "" && req.ExpectedRulesKey != effective.RulesKey {
+		return SlotEffectiveTier{}, ErrSlotOddsChanged
 	}
-	if balance > c.HighBalanceThreshold {
-		extra := *t.HighBalanceBombProbability - t.BombProbability()
-		t.Outcomes = slices.Clone(t.Outcomes)
-		t.Outcomes[0].Probability -= extra
-		t.Outcomes[len(t.Outcomes)-1].Probability += extra
+	if req.ExpectedRulesKey == "" {
+		if effective.BalanceRule == SlotBalanceRuleLow || effective.BalanceRule == SlotBalanceRuleSuper {
+			return SlotEffectiveTier{}, ErrSlotOddsChanged
+		}
+		if effective.BalanceRule == SlotBalanceRuleHigh && effective.Tier.BombRate != t.BombRate {
+			return SlotEffectiveTier{}, ErrSlotOddsChanged
+		}
 	}
-	return t
+	if req.ExpectedBombProbability != nil && *req.ExpectedBombProbability != effective.Tier.BombProbability() {
+		return SlotEffectiveTier{}, ErrSlotOddsChanged
+	}
+	return effective, nil
 }
 
 type SlotSpinRequest struct {
 	Tier                    string `json:"tier" binding:"required"`
 	RequestID               string `json:"request_id" binding:"required"`
 	ExpectedBombProbability *int   `json:"expected_bomb_probability"`
+	ExpectedRulesKey        string `json:"expected_rules_key"`
 }
 
 type SlotRound struct {
@@ -161,11 +410,16 @@ type SlotRound struct {
 }
 type SlotTierStatus struct {
 	SlotTier
-	BaseBombProbability int     `json:"base_bomb_probability"`
-	Remaining           int     `json:"remaining"`
-	Streak              int     `json:"streak"`
-	BombUsed            float64 `json:"bomb_used"`
-	MaxBomb             float64 `json:"max_bomb"`
+	BaseBombProbability int               `json:"base_bomb_probability"`
+	BaseBombRate        float64           `json:"base_bomb_rate"`
+	Remaining           int               `json:"remaining"`
+	Streak              int               `json:"streak"`
+	BombUsed            float64           `json:"bomb_used"`
+	MaxBomb             float64           `json:"max_bomb"`
+	BalanceRule         string            `json:"balance_rule"`
+	RewardMultiplier    float64           `json:"reward_multiplier"`
+	RulesKey            string            `json:"rules_key"`
+	BalanceRules        []SlotBalanceRule `json:"balance_rules"`
 }
 type SlotStatus struct {
 	Enabled              bool             `json:"enabled"`

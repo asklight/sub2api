@@ -7,7 +7,8 @@ import type { SlotConfig, SlotStats, SlotStatsRange } from '@/api/slots'
 
 const api = vi.hoisted(() => ({ config: vi.fn(), saveConfig: vi.fn(), stats: vi.fn() }))
 vi.mock('@/api/slots', () => ({ slotsAPI: api }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn() }) }))
+const app = vi.hoisted(() => ({ showSuccess: vi.fn() }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => app }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 vi.mock('@/components/common/Toggle.vue', () => ({
   default: { props: ['modelValue', 'disabled'], emits: ['update:modelValue'], template: '<input type="checkbox" :checked="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', !modelValue)" />' }
@@ -16,8 +17,13 @@ vi.mock('@/components/common/Toggle.vue', () => ({
 let wrapper: VueWrapper | undefined
 const sampleConfig: SlotConfig = {
   enabled: true,
+  low_balance_enabled: false,
+  low_balance_threshold: 50,
   high_balance_enabled: false,
   high_balance_threshold: 200,
+  super_balance_enabled: false,
+  super_balance_threshold: 500,
+  low_balance_reward_multiplier: 1.2,
   tiers: [
     { id: 'free', cost: 0, daily_limit: 20, bomb_rate: 0.06, first_reward: 1, streak_bonuses: [1, 2, 3], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] },
     { id: 'normal', cost: 5, daily_limit: 5, bomb_rate: 0.09, first_reward: 0, streak_bonuses: [5, 10, 15], outcomes: [
@@ -83,17 +89,22 @@ afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
 describe('SlotSettingsView revenue dashboard', () => {
   it('saves an editable threshold and per-tier odds separately from the base odds and penalty', async () => {
-    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    const payloads: SlotConfig[] = []
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => {
+      structuredClone(value)
+      payloads.push(value)
+      return value
+    })
     await render()
     expect(wrapper!.find('[name="high_balance_threshold"]').exists()).toBe(false)
-    await wrapper!.get('[aria-label="高余额炸弹概率"]').setValue(true)
+    await wrapper!.get('[aria-label="启用高余额档规则"]').setValue(true)
     const threshold = wrapper!.get<HTMLInputElement>('[name="high_balance_threshold"]')
     expect(threshold.element.value).toBe('200')
     await threshold.setValue('250.25')
     const target = wrapper!.get('[name="high_bomb_normal"]')
-    expect(target.attributes('placeholder')).toBe('沿用 5%')
+    expect(target.attributes('placeholder')).toBe('继承 5%')
     expect(target.attributes('max')).toBe('50')
-    for (const invalid of ['4.99', '50.01']) {
+    for (const invalid of ['-0.01', '50.01']) {
       await target.setValue(invalid)
       await wrapper!.get('form').trigger('submit')
       expect(api.saveConfig).not.toHaveBeenCalled()
@@ -106,6 +117,8 @@ describe('SlotSettingsView revenue dashboard', () => {
     expect(saved.high_balance_enabled).toBe(true)
     expect(saved.high_balance_threshold).toBe(250.25)
     expect(saved.tiers[1]).toEqual({ ...sampleConfig.tiers[1], high_balance_bomb_probability: 825 })
+    expect(payloads).toHaveLength(1)
+    expect(() => structuredClone(payloads[0])).not.toThrow()
     expect(saved.tiers[0].high_balance_bomb_probability).toBeUndefined()
     await target.setValue('')
     await wrapper!.get('form').trigger('submit')
@@ -114,9 +127,142 @@ describe('SlotSettingsView revenue dashboard', () => {
     await threshold.setValue('')
     await wrapper!.get('form').trigger('submit')
     expect(api.saveConfig).toHaveBeenCalledTimes(2)
-    await wrapper!.get('[aria-label="高余额炸弹概率"]').setValue(false)
+    await wrapper!.get('[aria-label="启用高余额档规则"]').setValue(false)
     await wrapper!.get('form').trigger('submit')
     expect(api.saveConfig.mock.calls[2][0]).toMatchObject({ high_balance_enabled: false, high_balance_threshold: 200 })
+  })
+
+  it('saves low/super percentage values including zero and inherits blanks by tier', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    await wrapper!.get('[aria-label="启用超高余额档规则"]').setValue(true)
+    const multiplier = wrapper!.get<HTMLInputElement>('[name="low_balance_reward_multiplier"]')
+    expect(multiplier.element.value).toBe('1.2')
+    await multiplier.setValue('1.35')
+    const lowProbability = wrapper!.get<HTMLInputElement>('[name="low_bomb_normal"]')
+    const lowRate = wrapper!.get<HTMLInputElement>('[name="low_bomb_rate_normal"]')
+    expect(lowProbability.attributes('placeholder')).toBe('继承 5%')
+    expect(lowRate.attributes('placeholder')).toBe('继承 9%')
+    await lowProbability.setValue('0')
+    await lowRate.setValue('0')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    let saved = api.saveConfig.mock.calls[0][0] as SlotConfig
+    expect(saved).toMatchObject({ low_balance_enabled: true, super_balance_enabled: true, low_balance_reward_multiplier: 1.35 })
+    expect(saved.tiers[1].low_balance_bomb_probability).toBe(0)
+    expect(saved.tiers[1].low_balance_bomb_rate).toBe(0)
+    expect(saved.tiers[1].super_balance_bomb_probability).toBeUndefined()
+    expect(saved.tiers[1].super_balance_bomb_rate).toBeUndefined()
+    await lowProbability.setValue('')
+    await lowRate.setValue('')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    saved = api.saveConfig.mock.calls[1][0] as SlotConfig
+    expect(saved.tiers[1].low_balance_bomb_probability).toBeUndefined()
+    expect(saved.tiers[1].low_balance_bomb_rate).toBeUndefined()
+  })
+
+  it('validates only enabled thresholds in low < high < super order', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    await wrapper!.get('[aria-label="启用超高余额档规则"]').setValue(true)
+    const low = wrapper!.get<HTMLInputElement>('[name="low_balance_threshold"]')
+    const superThreshold = wrapper!.get<HTMLInputElement>('[name="super_balance_threshold"]')
+    expect(wrapper!.text()).toContain('适用于余额 < US$50.00')
+    expect(wrapper!.text()).toContain('适用于余额 > US$500.00')
+    await low.setValue('600')
+    await wrapper!.get('form').trigger('submit')
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    expect(wrapper!.text()).toContain(zhSlots.invalidThresholdOrder)
+    await low.setValue('75.5')
+    await superThreshold.setValue('0.01')
+    await wrapper!.get('form').trigger('submit')
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    await superThreshold.setValue('300.25')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig.mock.calls[0][0]).toMatchObject({ low_balance_threshold: 75.5, super_balance_threshold: 300.25 })
+  })
+
+  it('uses a compact aligned matrix, shows inline errors, and saves again after a successful save', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    expect(wrapper!.text()).toContain('余额分档规则')
+    expect(wrapper!.text()).not.toContain('高余额炸弹规则')
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    await wrapper!.get('[aria-label="启用高余额档规则"]').setValue(true)
+    await wrapper!.get('[aria-label="启用超高余额档规则"]').setValue(true)
+    const highThreshold = wrapper!.get<HTMLInputElement>('[name="high_balance_threshold"]')
+    await highThreshold.setValue('600')
+    expect(highThreshold.attributes('aria-invalid')).toBe('true')
+    expect(wrapper!.text()).toContain(zhSlots.invalidThresholdOrder)
+    await highThreshold.setValue('250')
+    const probability = wrapper!.get<HTMLInputElement>('[name="high_bomb_normal"]')
+    await probability.setValue('60')
+    expect(probability.attributes('aria-invalid')).toBe('true')
+    expect(wrapper!.text()).toContain('0%–50%，只与空奖互换')
+    await probability.setValue('8.25')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    expect(app.showSuccess).toHaveBeenCalledWith(zhSlots.saved)
+    expect(wrapper!.text()).not.toContain(zhSlots.saveFailed)
+    expect(wrapper!.get<HTMLInputElement>('[name="high_bomb_normal"]').element.disabled).toBe(false)
+    const rate = wrapper!.get<HTMLInputElement>('[name="high_bomb_rate_normal"]')
+    await rate.setValue('20')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(2)
+    expect(api.saveConfig.mock.calls[1][0].tiers[1].high_balance_bomb_rate).toBe(0.2)
+  })
+
+  it('restores a legal low-tier multiplier when disabling an invalid draft', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    const multiplier = wrapper!.get<HTMLInputElement>('[name="low_balance_reward_multiplier"]')
+    await multiplier.setValue('0')
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(false)
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    expect(api.saveConfig.mock.calls[0][0].low_balance_reward_multiplier).toBe(1.2)
+  })
+  it('restores a valid multiplier before loading a legacy disabled low-balance rule', async () => {
+    const legacy = structuredClone(sampleConfig)
+    legacy.low_balance_enabled = false
+    legacy.low_balance_reward_multiplier = 0
+    api.config.mockResolvedValue(legacy)
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    expect(wrapper!.get<HTMLInputElement>('[name="low_balance_reward_multiplier"]').element.value).toBe('1.2')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    expect((api.saveConfig.mock.calls[0][0] as SlotConfig).low_balance_reward_multiplier).toBe(1.2)
+  })
+  it('keeps the compact matrix names, independent toggles, and tier order', async () => {
+    await render()
+    await wrapper!.get('[aria-label="启用低余额档规则"]').setValue(true)
+    await wrapper!.get('[aria-label="启用超高余额档规则"]').setValue(true)
+    expect(wrapper!.findAll('[aria-label="启用低余额档规则"]')).toHaveLength(1)
+    expect(wrapper!.findAll('[aria-label="启用高余额档规则"]')).toHaveLength(1)
+    expect(wrapper!.findAll('[aria-label="启用超高余额档规则"]')).toHaveLength(1)
+    expect(wrapper!.get<HTMLInputElement>('[aria-label="启用低余额档规则"]').element.checked).toBe(true)
+    expect(wrapper!.get<HTMLInputElement>('[aria-label="启用高余额档规则"]').element.checked).toBe(false)
+    expect(wrapper!.get<HTMLInputElement>('[aria-label="启用超高余额档规则"]').element.checked).toBe(true)
+    expect(wrapper!.findAll('input[name$="_balance_threshold"]').map(input => input.attributes('name'))).toEqual([
+      'low_balance_threshold',
+      'super_balance_threshold'
+    ])
+    expect(wrapper!.findAll('input[name$="_bomb_free"]').map(input => input.attributes('name'))).toEqual([
+      'low_bomb_free',
+      'super_bomb_free'
+    ])
   })
 
   it('switches date ranges and displays platform net, daily trend, and user leaderboard', async () => {

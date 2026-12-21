@@ -41,8 +41,7 @@ func (r *slotRepository) Config(ctx context.Context) (service.SlotConfig, error)
 		}
 		e = r.db.QueryRowContext(ctx, `SELECT config FROM slot_settings WHERE id=1`).Scan(&data)
 	}
-	// Settings stored before the balance rule have neither field. Keep it off.
-	c := service.SlotConfig{HighBalanceThreshold: service.DefaultSlotBalanceThreshold}
+	c := service.SlotConfig{}
 	if e != nil {
 		return c, e
 	}
@@ -192,12 +191,11 @@ func (r *slotRepository) Spin(ctx context.Context, uid int64, req service.SlotSp
 	if selected == nil {
 		return nil, service.ErrSlotRequest
 	}
-	t := c.TierForBalance(*selected, balance)
-	// A stale page must not spin at unexpected odds. Retries of existing rounds
-	// return above, even if the first attempt changed the user's balance.
-	if req.ExpectedBombProbability != nil && *req.ExpectedBombProbability != t.BombProbability() {
-		return nil, service.ErrSlotOddsChanged
+	effective, e := c.SpinTierForBalance(*selected, balance, req)
+	if e != nil {
+		return nil, e
 	}
+	t := effective.Tier
 	day := slotDay(now)
 	_, e = tx.ExecContext(ctx, `INSERT INTO user_slot_state(user_id,tier,play_date) VALUES($1,$2,$3::date) ON CONFLICT(user_id,tier) DO UPDATE SET plays=CASE WHEN user_slot_state.play_date=EXCLUDED.play_date THEN user_slot_state.plays ELSE 0 END,bomb_used=CASE WHEN user_slot_state.play_date=EXCLUDED.play_date THEN user_slot_state.bomb_used ELSE 0 END,play_date=EXCLUDED.play_date`, uid, tier, day)
 	if e != nil {
@@ -282,10 +280,16 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 		s.HighBalanceThreshold = c.HighBalanceThreshold
 	}
 	for _, t := range c.Tiers {
+		effective := c.ResolveSlotTier(t, s.Balance)
 		v := service.SlotTierStatus{
-			SlotTier:            c.TierForBalance(t, s.Balance),
+			SlotTier:            effective.Tier,
 			BaseBombProbability: t.BombProbability(),
+			BaseBombRate:        t.BombRate,
 			Remaining:           t.DailyLimit,
+			BalanceRule:         effective.BalanceRule,
+			RewardMultiplier:    effective.RewardMultiplier,
+			RulesKey:            effective.RulesKey,
+			BalanceRules:        effective.BalanceRules,
 		}
 		var date string
 		var plays int
@@ -298,7 +302,10 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 		} else {
 			v.BombUsed = 0
 		}
-		v.MaxBomb = service.SlotMaxBomb(t, s.Balance)
+		v.MaxBomb = service.SlotMaxBomb(effective.Tier, s.Balance)
+		if effective.Tier.BombProbability() == 0 {
+			v.MaxBomb = 0
+		}
 		s.Tiers = append(s.Tiers, v)
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(-cost+principal-bomb+awarded),0) FROM user_slot_rounds WHERE user_id=$1 AND play_date=$2::date`, uid, s.Today).Scan(&s.TodayNet); e != nil {
