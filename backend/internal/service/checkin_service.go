@@ -70,6 +70,8 @@ type CheckinRepository interface {
 	SaveConfig(context.Context, CheckinConfig) error
 	Status(context.Context, int64, string) (*CheckinStatus, error)
 	Calendar(context.Context, int64, string, string) ([]CheckinRecord, error)
+	AdminOverview(context.Context, CheckinAdminQuery) (*CheckinOverview, error)
+	AdminHistory(context.Context, int64, CheckinAdminQuery) (*CheckinHistory, error)
 	Claim(context.Context, int64, string, string, CheckinRequest, func(float64, float64) (float64, error)) (*CheckinRecord, error)
 }
 

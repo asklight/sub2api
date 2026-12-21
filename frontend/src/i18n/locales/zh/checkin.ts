@@ -1,6 +1,17 @@
 export default {
   title: '签到中心', description: '每日签到领取余额，记录你的每一天。',
-  adminTitle: '签到设置', adminDescription: '配置每日签到的奖励范围与运气签到规则。',
+  adminTitle: '签到管理', adminDescription: '查看全站签到情况、用户记录和奖励设置。',
+  admin: {
+    overview: '签到概览', settings: '奖励设置', refresh: '刷新', today: '今天', yesterday: '昨天', timezone: '北京时间',
+    all: '全部', checked: '已签到', unchecked: '未签到', normal: '普通签到', luck: '运气签到',
+    participation: '签到率', progress: '{checked} / {total} 人已签到', count: '{count} 人',
+    net: '全站余额净变动', netHint: '正数为用户净获得，负数为用户净扣减',
+    roster: '用户签到情况', scope: '包含当日结束前注册且未删除的账户。连续天数沿用签到中心口径，当日未签时保留前一天的连签。',
+    search: '搜索用户名、邮箱或用户 ID', clear: '清空搜索', matches: '{count} 个账户', empty: '没有符合条件的账户',
+    user: '用户', admin: '管理员', status: '当日签到', stake: '参与金额 × 倍率', streak: '连续', cumulative: '累计签到',
+    last: '最近 {date}', never: '从未签到', totalAmount: '累计净变动', details: '明细', history: '签到明细',
+    asOf: '截至 {date}', after: '签到后余额', noRecords: '截至所选日期，该用户还没有签到记录。'
+  },
   balance: '可用余额', streak: '连续签到', days: '{count} 天', concurrency: '并发额度',
   daily: '每日签到', normal: '普通签到', luck: '运气签到', checked: '今日已签到', disabled: '签到暂未开放',
   rewardRange: '普通签到奖励：{min} – {max}', multiplierRange: '运气签到倍率：{min}x – {max}x',

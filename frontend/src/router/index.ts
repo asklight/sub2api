@@ -766,7 +766,7 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/checkin',
     name: 'CheckinSettings',
     component: () => import('@/views/admin/CheckinSettingsView.vue'),
-    meta: { requiresAuth: true, requiresAdmin: true, title: 'Check-in Settings', titleKey: 'checkin.adminTitle', descriptionKey: 'checkin.adminDescription' }
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Check-in Management', titleKey: 'checkin.adminTitle', descriptionKey: 'checkin.adminDescription' }
   },
   {
     path: '/relief',

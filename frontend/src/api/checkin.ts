@@ -27,7 +27,48 @@ export interface CheckinStatus extends CheckinConfig {
   concurrency: number
   today_record: CheckinRecord | null
 }
+export type CheckinFilter = 'all' | 'checked' | 'unchecked' | 'normal' | 'luck'
+export interface CheckinAdminUser {
+  user_id: number
+  username: string
+  email: string
+  role: string
+  record: CheckinRecord | null
+  last_date: string
+  streak_days: number
+  total_days: number
+  total_amount: number
+}
+export interface CheckinOverview {
+  date: string
+  today: string
+  summary: {
+    users: number
+    normal: number
+    luck: number
+    normal_amount: number
+    luck_amount: number
+    net_amount: number
+  }
+  total: number
+  items: CheckinAdminUser[]
+}
+export interface CheckinHistory {
+  total: number
+  records: CheckinRecord[]
+}
+export interface CheckinPage {
+  date?: string
+  page: number
+  page_size: number
+}
 export const checkinAPI = {
+  async overview(params: CheckinPage & { filter: CheckinFilter; search: string }) {
+    return (await apiClient.get<CheckinOverview>('/admin/checkin/overview', { params })).data
+  },
+  async history(userID: number, params: CheckinPage) {
+    return (await apiClient.get<CheckinHistory>(`/admin/checkin/users/${userID}/records`, { params })).data
+  },
   async status() { return (await apiClient.get<CheckinStatus>('/checkin/status')).data },
   async calendar() { return (await apiClient.get<{ records: CheckinRecord[] }>('/checkin/calendar')).data },
   async claim(mode: 'normal' | 'luck', amount = 0) {

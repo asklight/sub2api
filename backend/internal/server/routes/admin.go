@@ -40,6 +40,8 @@ func RegisterAdminRoutes(
 			admin.GET("/slots/stats", h.Slot.Stats)
 		}
 		if h.Checkin != nil {
+			admin.GET("/checkin/overview", h.Checkin.AdminOverview)
+			admin.GET("/checkin/users/:id/records", h.Checkin.AdminHistory)
 			admin.GET("/checkin/settings", h.Checkin.GetConfig)
 			admin.PUT("/checkin/settings", h.Checkin.SaveConfig)
 		}

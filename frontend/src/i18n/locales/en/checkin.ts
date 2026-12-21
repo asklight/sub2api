@@ -1,6 +1,17 @@
 export default {
   title: 'Daily Check-in', description: 'Claim daily credits and keep your streak going.',
-  adminTitle: 'Check-in Settings', adminDescription: 'Configure daily credit rewards and luck check-ins.',
+  adminTitle: 'Check-in Management', adminDescription: 'Review participation, individual records and reward settings.',
+  admin: {
+    overview: 'Overview', settings: 'Reward settings', refresh: 'Refresh', today: 'Today', yesterday: 'Yesterday', timezone: 'Beijing time',
+    all: 'All', checked: 'Checked in', unchecked: 'Not checked in', normal: 'Normal', luck: 'Luck',
+    participation: 'Check-in rate', progress: '{checked} of {total} checked in', count: '{count} users',
+    net: 'Net balance change', netHint: 'Positive values are user gains. Negative values are user losses.',
+    roster: 'User check-ins', scope: 'Includes undeleted accounts registered by the end of this day. Streaks carry over from the previous day until the user checks in.',
+    search: 'Search name, email or user ID', clear: 'Clear search', matches: '{count} accounts', empty: 'No matching accounts',
+    user: 'User', admin: 'Admin', status: 'Check-in', stake: 'Stake × multiplier', streak: 'Streak', cumulative: 'Total days',
+    last: 'Last on {date}', never: 'Never checked in', totalAmount: 'Total net change', details: 'Details', history: 'Check-in history',
+    asOf: 'Through {date}', after: 'Balance after', noRecords: 'No check-ins through the selected date.'
+  },
   balance: 'Available balance', streak: 'Current streak', days: '{count} days', concurrency: 'Concurrency',
   daily: 'Daily check-in', normal: 'Normal check-in', luck: 'Luck check-in', checked: 'Checked in today', disabled: 'Check-ins are currently closed',
   rewardRange: 'Normal reward: {min} – {max}', multiplierRange: 'Luck multiplier: {min}x – {max}x',

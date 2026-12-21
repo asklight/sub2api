@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"strconv"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -10,6 +12,36 @@ import (
 type CheckinHandler struct{ svc *service.CheckinService }
 
 func NewCheckinHandler(svc *service.CheckinService) *CheckinHandler { return &CheckinHandler{svc: svc} }
+
+func checkinAdminQuery(c *gin.Context) service.CheckinAdminQuery {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	return service.CheckinAdminQuery{Page: page, PageSize: size, Date: c.Query("date"), Filter: c.Query("filter"), Search: c.Query("search")}
+}
+
+func (h *CheckinHandler) AdminOverview(c *gin.Context) {
+	result, err := h.svc.AdminOverview(c.Request.Context(), checkinAdminQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
+func (h *CheckinHandler) AdminHistory(c *gin.Context) {
+	uid, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		response.ErrorFrom(c, service.ErrCheckinQuery)
+		return
+	}
+	result, err := h.svc.AdminHistory(c.Request.Context(), uid, checkinAdminQuery(c))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *CheckinHandler) Status(c *gin.Context) {
 	s, ok := middleware.GetAuthSubjectFromContext(c)
 	if !ok {
