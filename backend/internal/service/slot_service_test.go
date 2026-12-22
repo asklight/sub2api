@@ -133,8 +133,20 @@ func TestSlotFirstGuaranteeAndCrossDayStreakRules(t *testing.T) {
 		}
 	}
 	v := SlotResult(c.Tiers[1], 5000, 1, 4, 100)
-	if v.Outcome != "refund" || v.Streak != 4 || v.Principal != 5 || v.Reward != 0 {
-		t.Fatalf("refund: %+v", v)
+	if v.Outcome != "mini" || v.Status != "pending" || v.Streak != 4 || v.StreakBonus != 0 || v.Principal != 0 || v.Reward != 5 {
+		t.Fatalf("mini: %+v", v)
+	}
+	// mini must never increment streak to 3/5/7 or reset at 7.
+	for _, st := range []int{0, 2, 4, 6} {
+		mini := SlotResult(c.Tiers[1], 5000, 1, st, 100)
+		if mini.Outcome != "mini" || mini.Status != "pending" || mini.Streak != st || mini.StreakBonus != 0 || mini.Principal != 0 || mini.Reward != 5 {
+			t.Fatalf("mini streak %d: %+v", st, mini)
+		}
+	}
+	// Paid win (non-mini) has Principal == 0 and increments streak.
+	small := SlotResult(c.Tiers[1], 8000, 1, 2, 100)
+	if small.Outcome != "small" || small.Status != "pending" || small.Principal != 0 || small.Reward != 10 || small.Streak != 3 || small.StreakBonus != 5 {
+		t.Fatalf("paid small win: %+v", small)
 	}
 	v = SlotResult(free, 6000, 1, 6, 100)
 	if v.Streak != 0 || v.StreakBonus != 10 {
@@ -607,27 +619,27 @@ func TestSlotLowBalanceRewardsFirstGuaranteeAndIsolation(t *testing.T) {
 		roll   int
 		reward float64
 	}{
-		{8000, 6.25},
-		{9250, 12.5},
-		{9725, 25},
-		{9875, 56.25},
+		{8000, 12.5},
+		{9250, 18.75},
+		{9725, 31.25},
+		{9875, 62.5},
 	}
 	for i, tc := range rewards {
 		got := SlotResult(normal.Tier, tc.roll, 1, 2, 40)
-		if got.Outcome != []string{"small", "medium", "large", "jackpot"}[i] || got.Reward != tc.reward {
+		if got.Outcome != []string{"small", "medium", "large", "jackpot"}[i] || got.Reward != tc.reward || got.Principal != 0 {
 			t.Fatalf("roll %d: %+v want reward %v", tc.roll, got, tc.reward)
 		}
 		if i == 0 && (got.Streak != 3 || got.StreakBonus != 5) {
 			t.Fatalf("streak bonus changed under low balance: %+v", got)
 		}
 	}
-	refund := SlotResult(normal.Tier, 5000, 1, 2, 40)
-	if refund.Outcome != "refund" || refund.Principal != 5 || refund.Reward != 0 || refund.Streak != 2 || refund.StreakBonus != 0 {
-		t.Fatalf("refund changed under low balance: %+v", refund)
+	mini := SlotResult(normal.Tier, 5000, 1, 2, 40)
+	if mini.Outcome != "mini" || mini.Principal != 0 || mini.Reward != 6.25 || mini.Streak != 2 || mini.StreakBonus != 0 || mini.Status != "pending" {
+		t.Fatalf("mini changed unexpectedly under low balance: %+v", mini)
 	}
-	baseRefund := SlotResult(c.Tiers[1], 5000, 1, 2, 40)
-	if refund.Outcome != baseRefund.Outcome || refund.Principal != baseRefund.Principal || refund.Reward != baseRefund.Reward || refund.Streak != baseRefund.Streak || refund.StreakBonus != baseRefund.StreakBonus {
-		t.Fatalf("low balance changed refund: %+v, base: %+v", refund, baseRefund)
+	baseMini := SlotResult(c.Tiers[1], 5000, 1, 2, 40)
+	if baseMini.Outcome != "mini" || baseMini.Principal != 0 || baseMini.Reward != 5 || baseMini.Streak != 2 || baseMini.StreakBonus != 0 || baseMini.Status != "pending" {
+		t.Fatalf("base mini unexpected: %+v", baseMini)
 	}
 
 	free := c.ResolveSlotTier(c.Tiers[0], 40)
@@ -660,8 +672,8 @@ func TestSlotLowBalanceJackpotInterval(t *testing.T) {
 	normal := c.ResolveSlotTier(c.Tiers[1], 40)
 	for roll := 9850; roll <= 9899; roll++ {
 		got := SlotResult(normal.Tier, roll, 1, 2, 40)
-		if got.Outcome != "jackpot" || got.Reward != 56.25 {
-			t.Fatalf("roll %d: got outcome %q reward %v, want jackpot 56.25", roll, got.Outcome, got.Reward)
+		if got.Outcome != "jackpot" || got.Reward != 62.5 {
+			t.Fatalf("roll %d: got outcome %q reward %v, want jackpot 62.5", roll, got.Outcome, got.Reward)
 		}
 	}
 	for _, roll := range []int{9849, 9900} {
@@ -813,5 +825,165 @@ func TestSlotSpinIgnoresLegacyProbingFieldsAndResolvesEffectiveTier(t *testing.T
 				t.Fatalf("balance %v: got %+v", tc.balance, got)
 			}
 		}
+	}
+}
+
+func TestSlotLegacyProductionRefundJSONMigrationAndValidation(t *testing.T) {
+	// Exact production slot_settings.config structure with legacy "refund" + net win rewards.
+	prodJSON := `{
+		"enabled": true,
+		"high_balance_enabled": true,
+		"high_balance_threshold": 200,
+		"low_balance_enabled": true,
+		"low_balance_threshold": 50,
+		"super_balance_enabled": true,
+		"super_balance_threshold": 500,
+		"low_balance_reward_multiplier": 1.2,
+		"tiers": [
+			{
+				"id": "free",
+				"cost": 0,
+				"daily_limit": 20,
+				"bomb_rate": 0.02,
+				"first_reward": 0.5,
+				"streak_bonuses": [1, 2.5, 10],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 5700, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 3000, "reward": 0.5},
+					{"id": "medium", "kind": "win", "probability": 800, "reward": 2.5},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 10},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 50},
+					{"id": "bomb", "kind": "bomb", "probability": 300, "reward": 0}
+				]
+			},
+			{
+				"id": "normal",
+				"cost": 5,
+				"daily_limit": 5,
+				"bomb_rate": 0.03,
+				"first_reward": 0,
+				"streak_bonuses": [5, 15, 50],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 4500, "reward": 0},
+					{"id": "refund", "kind": "refund", "probability": 3200, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 1500, "reward": 7.5},
+					{"id": "medium", "kind": "win", "probability": 500, "reward": 15},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 30},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 90},
+					{"id": "bomb", "kind": "bomb", "probability": 100, "reward": 0}
+				]
+			},
+			{
+				"id": "premium",
+				"cost": 20,
+				"daily_limit": 20,
+				"bomb_rate": 0.05,
+				"first_reward": 0,
+				"streak_bonuses": [20, 60, 200],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 4500, "reward": 0},
+					{"id": "refund", "kind": "refund", "probability": 3200, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 1500, "reward": 30},
+					{"id": "medium", "kind": "win", "probability": 500, "reward": 60},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 120},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 360},
+					{"id": "bomb", "kind": "bomb", "probability": 100, "reward": 0}
+				]
+			}
+		]
+	}`
+
+	var cfg SlotConfig
+	if err := json.Unmarshal([]byte(prodJSON), &cfg); err != nil {
+		t.Fatalf("unmarshal production legacy JSON: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("migrated production JSON failed validation: %v", err)
+	}
+
+	wantFree := []SlotOutcome{
+		{"miss", "miss", 5700, 0},
+		{"small", "win", 3000, 0.5},
+		{"medium", "win", 800, 2.5},
+		{"large", "win", 150, 10},
+		{"jackpot", "win", 50, 50},
+		{"bomb", "bomb", 300, 0},
+	}
+	wantNormal := []SlotOutcome{
+		{"miss", "miss", 4500, 0},
+		{"mini", "win", 3200, 5},
+		{"small", "win", 1500, 12.5},
+		{"medium", "win", 500, 20},
+		{"large", "win", 150, 35},
+		{"jackpot", "win", 50, 95},
+		{"bomb", "bomb", 100, 0},
+	}
+	wantPremium := []SlotOutcome{
+		{"miss", "miss", 4500, 0},
+		{"mini", "win", 3200, 20},
+		{"small", "win", 1500, 50},
+		{"medium", "win", 500, 80},
+		{"large", "win", 150, 140},
+		{"jackpot", "win", 50, 380},
+		{"bomb", "bomb", 100, 0},
+	}
+	for tierIdx, want := range [][]SlotOutcome{wantFree, wantNormal, wantPremium} {
+		got := cfg.Tiers[tierIdx].Outcomes
+		if len(got) != len(want) {
+			t.Fatalf("tier %d outcome len = %d, want %d", tierIdx, len(got), len(want))
+		}
+		for j := range want {
+			if got[j] != want[j] {
+				t.Fatalf("tier %d outcome[%d] = %+v, want %+v", tierIdx, j, got[j], want[j])
+			}
+		}
+	}
+
+	// Idempotent: re-marshaling and re-unmarshaling must NOT add cost again.
+	remarshaled, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again SlotConfig
+	if err := json.Unmarshal(remarshaled, &again); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for tierIdx, want := range [][]SlotOutcome{wantFree, wantNormal, wantPremium} {
+		for j := range want {
+			if again.Tiers[tierIdx].Outcomes[j] != want[j] {
+				t.Fatalf("idempotency failed tier %d outcome[%d] = %+v, want %+v", tierIdx, j, again.Tiers[tierIdx].Outcomes[j], want[j])
+			}
+		}
+	}
+
+	// Direct Validate() must reject "refund" IDs or kinds and non-positive mini rewards.
+	badID := DefaultSlotConfig()
+	badID.Tiers[1].Outcomes[1] = SlotOutcome{ID: "refund", Kind: "refund", Probability: 3000, Reward: 0}
+	if badID.Validate() != ErrSlotConfig {
+		t.Fatal("Validate accepted legacy refund outcome on struct")
+	}
+
+	badKind := DefaultSlotConfig()
+	badKind.Tiers[1].Outcomes[1] = SlotOutcome{ID: "mini", Kind: "refund", Probability: 3000, Reward: 0}
+	if badKind.Validate() != ErrSlotConfig {
+		t.Fatal("Validate accepted refund kind on mini outcome")
+	}
+
+	zeroMini := DefaultSlotConfig()
+	zeroMini.Tiers[1].Outcomes[1].Reward = 0
+	if zeroMini.Validate() != ErrSlotConfig {
+		t.Fatal("Validate accepted zero reward on mini outcome")
+	}
+
+	freeMini := DefaultSlotConfig()
+	freeMini.Tiers[0].Outcomes = append([]SlotOutcome{
+		{"miss", "miss", 2700, 0},
+		{"mini", "win", 3000, 0.5},
+	}, freeMini.Tiers[0].Outcomes[1:]...)
+	if freeMini.Validate() != ErrSlotConfig {
+		t.Fatal("Validate accepted mini outcome on free tier")
 	}
 }

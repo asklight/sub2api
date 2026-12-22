@@ -131,15 +131,15 @@ describe('SlotMachineCabinet', () => {
     expect(settled).toBe(true)
   })
 
-  it('activates danger tension and impact shake on bomb outcome', async () => {
+  it('activates danger tension, impact shake, and shows exact bomb deduction on free and paid tiers', async () => {
     mountCabinet()
     const vm = wrapper!.vm as unknown as {
       startSpin: () => void
-      landOnOutcome: (outcome: string, meta?: { bomb?: number }) => Promise<void>
+      landOnOutcome: (outcome: string, meta?: { bomb?: number; cost?: number }) => Promise<void>
     }
 
     vm.startSpin()
-    const landPromise = vm.landOnOutcome('bomb', { bomb: 1.5 })
+    const landPromise = vm.landOnOutcome('bomb', { bomb: 1.5, cost: 0 })
 
     await vi.advanceTimersByTimeAsync(1600)
     await nextTick()
@@ -150,9 +150,19 @@ describe('SlotMachineCabinet', () => {
     await nextTick()
     expect(wrapper!.attributes('data-effect')).toBe('bomb')
     expect(wrapper!.classes()).toContain('slot-cabinet-shake')
+    expect(wrapper!.get('[data-testid="slots-status-banner"]').text()).toContain('Bomb penalty −$1.50')
 
     await vi.advanceTimersByTimeAsync(450)
     await landPromise
+
+    // Paid tier bomb shows both bomb penalty and combined total loss (bomb + entry fee).
+    vm.startSpin()
+    const paidPromise = vm.landOnOutcome('bomb', { bomb: 12.34, cost: 20 })
+    await vi.advanceTimersByTimeAsync(3250)
+    await nextTick()
+    expect(wrapper!.get('[data-testid="slots-status-banner"]').text()).toContain('Bomb penalty −$12.34 (total −$32.34)')
+    await vi.advanceTimersByTimeAsync(450)
+    await paidPromise
   })
 
   it('accelerates landings in turbo mode', async () => {

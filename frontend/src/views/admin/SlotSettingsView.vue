@@ -456,7 +456,7 @@
                   />
                 </div>
                 <span v-else class="block py-1 text-[11px] text-gray-400">
-                  {{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : '—' }}
+                  {{ outcome.kind === 'bomb' ? t('slots.bombPrize') : '—' }}
                 </span>
               </div>
             </div>

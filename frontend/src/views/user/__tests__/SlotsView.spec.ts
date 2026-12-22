@@ -154,8 +154,8 @@ describe('Lucky Slots reward flow', () => {
       streak_bonuses: [5, 15, 50],
       outcomes: [
         { id: 'miss', kind: 'miss', reward: 0 },
-        { id: 'refund', kind: 'refund', reward: 0 },
-        { id: 'small', kind: 'win', reward: 5 },
+        { id: 'mini', kind: 'win', reward: 5 },
+        { id: 'small', kind: 'win', reward: 12.5 },
         { id: 'bomb', kind: 'bomb', reward: 0 }
       ],
       remaining: 5,
@@ -184,8 +184,8 @@ describe('Lucky Slots reward flow', () => {
     await flushPromises()
     text = wrapper!.text()
     expect(text).toContain('No prize$0.00')
-    expect(text).toContain('Stake returnedStake returned')
-    expect(text).toContain('Small prize$5.00')
+    expect(text).toContain('Mini prize$5.00')
+    expect(text).toContain('Small prize$12.50')
     expect(text).toContain('BombBalance percentage penalty')
   })
 
@@ -199,8 +199,8 @@ describe('Lucky Slots reward flow', () => {
       streak_bonuses: [5, 15, 50],
       outcomes: [
         { id: 'miss', kind: 'miss', reward: 0 },
-        { id: 'refund', kind: 'refund', reward: 0 },
-        { id: 'small', kind: 'win', reward: 5 },
+        { id: 'mini', kind: 'win', reward: 5 },
+        { id: 'small', kind: 'win', reward: 12.5 },
         { id: 'jackpot', kind: 'win', reward: 50 },
         { id: 'bomb', kind: 'bomb', reward: 0 }
       ],
@@ -217,11 +217,86 @@ describe('Lucky Slots reward flow', () => {
     await wrapper!.findAll('button').find(b => b.text().startsWith('Standard'))!.trigger('click')
     await flushPromises()
     const cards = wrapper!.findAll('[data-testid="slots-prize-card"]')
-    expect(emblemsOf()).toEqual([['miss', 'miss'], ['refund', 'refund'], ['small', 'small'], ['jackpot', 'jackpot'], ['bomb', 'bomb']])
+    expect(emblemsOf()).toEqual([['miss', 'miss'], ['mini', 'mini'], ['small', 'small'], ['jackpot', 'jackpot'], ['bomb', 'bomb']])
     for (const card of cards) {
       expect(card.find('svg').exists()).toBe(true)
       expect(card.text()).not.toMatch(/%/)
     }
+  })
+
+  it('displays exact bomb deduction in the cabinet status banner and merges legacy principal into credited column without a principal column', async () => {
+    state.tiers.push({
+      id: 'premium',
+      cost: 20,
+      daily_limit: 20,
+      bomb_rate: 0.15,
+      first_reward: 0,
+      streak_bonuses: [30, 90, 300],
+      outcomes: [
+        { id: 'miss', kind: 'miss', reward: 0 },
+        { id: 'mini', kind: 'win', reward: 20 },
+        { id: 'bomb', kind: 'bomb', reward: 0 }
+      ],
+      remaining: 20,
+      streak: 0,
+      bomb_used: 0,
+      max_bomb: 12
+    })
+    state.records = [{
+      id: 99,
+      request_id: 'legacy-1',
+      date: '2026-12-07',
+      tier: 'premium',
+      outcome: 'refund',
+      cost: 20,
+      principal: 20,
+      reward: 0,
+      streak_bonus: 0,
+      bomb: 0,
+      streak: 1,
+      status: 'settled',
+      awarded: 0,
+      balance_after: 100,
+      created_at: new Date().toISOString(),
+      expires_at: new Date().toISOString(),
+      settled_at: new Date().toISOString()
+    }]
+    api.spin.mockImplementationOnce(async (_tier: string, key: string) => {
+      const r: SlotRound = {
+        id: 100,
+        request_id: key,
+        date: '2026-12-07',
+        tier: 'premium',
+        outcome: 'bomb',
+        cost: 20,
+        principal: 0,
+        reward: 0,
+        streak_bonus: 0,
+        bomb: 12,
+        streak: 0,
+        status: 'settled',
+        awarded: 0,
+        balance_after: 68,
+        created_at: new Date().toISOString(),
+        expires_at: new Date().toISOString(),
+        settled_at: new Date().toISOString()
+      }
+      state.records.unshift(r)
+      state.balance = 68
+      return structuredClone(r)
+    })
+
+    await render()
+    const headers = wrapper!.findAll('table thead th').map(th => th.text())
+    expect(headers).not.toContain(slots.principal)
+    const legacyRow = wrapper!.find('table tbody tr')
+    expect(legacyRow.text()).toContain('$20.00')
+    expect(legacyRow.get('[data-symbol]').attributes('data-symbol')).toBe('mini')
+
+    await wrapper!.findAll('button').find(b => b.text().startsWith('Premium'))!.trigger('click')
+    await flushPromises()
+    await spinAndComplete('Spin', 4000)
+    expect(wrapper!.get('[data-testid="slots-status-banner"]').text()).toContain('Bomb penalty −$12.00 (total −$32.00)')
   })
 
   it('shows $0.00 maxLoss on first free play and cost + max_bomb on regular plays', async () => {
@@ -234,7 +309,7 @@ describe('Lucky Slots reward flow', () => {
       streak_bonuses: [5, 15, 50],
       outcomes: [
         { id: 'miss', kind: 'miss', reward: 0 },
-        { id: 'refund', kind: 'refund', reward: 0 },
+        { id: 'mini', kind: 'win', reward: 5 },
         { id: 'bomb', kind: 'bomb', reward: 0 }
       ],
       remaining: 5,

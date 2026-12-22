@@ -164,7 +164,7 @@ func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
 		t.Fatalf("key reused for another tier: %v", e)
 	}
 }
-func TestSlotPendingRewardBlocksAllTiersAndFailedDoublePreservesStake(t *testing.T) {
+func TestSlotPendingRewardBlocksAllTiersAndFailedDouble(t *testing.T) {
 	db := slotTestDB(t)
 	repo := NewSlotRepository(db)
 	ctx := context.Background()
@@ -173,7 +173,7 @@ func TestSlotPendingRewardBlocksAllTiersAndFailedDoublePreservesStake(t *testing
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v.Reward != 5 || v.Principal != 5 || v.BalanceAfter != 10 {
+	if v.Outcome != "small" || v.Reward != 10 || v.Principal != 0 || v.Streak != 1 || v.Status != "pending" || v.BalanceAfter != 5 {
 		t.Fatalf("wrong pending prize: %+v", v)
 	}
 	if _, e = repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(0)); e != service.ErrSlotPending {
@@ -190,10 +190,10 @@ func TestSlotPendingRewardBlocksAllTiersAndFailedDoublePreservesStake(t *testing
 	if e != nil {
 		t.Fatal(e)
 	}
-	if v.Status != "double_lost" || v.Awarded != 0 {
+	if v.Status != "double_lost" || v.Awarded != 0 || v.BalanceAfter != 5 {
 		t.Fatalf("double result: %+v", v)
 	}
-	slotCheckBalance(t, db, 1, 10)
+	slotCheckBalance(t, db, 1, 5)
 	v, e = repo.Settle(ctx, 1, v.ID, "collect", now, slotFixed(0))
 	if e != nil || v.Awarded != 0 {
 		t.Fatal("settled failure paid again")
@@ -309,10 +309,10 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 		t.Fatal(e)
 	}
 	stats, e := repo.Stats(ctx, v.Date, "today")
-	if e != nil || stats.Rounds != 2 || stats.Players != 1 || stats.FreeAwarded != .5 || stats.PaidCost != 5 || stats.PrincipalReturned != 5 || stats.StakeKept != 0 || stats.PaidAwarded != 10 || stats.PendingRewards != 0 || stats.PlatformNet != -10.5 || stats.FreeNet != -.5 || stats.PaidNet != -10 || stats.DoubleWins != 1 || stats.DoublePlatformNet != -5 {
+	if e != nil || stats.Rounds != 2 || stats.Players != 1 || stats.FreeAwarded != .5 || stats.PaidCost != 5 || stats.PrincipalReturned != 0 || stats.StakeKept != 5 || stats.PaidAwarded != 20 || stats.PendingRewards != 0 || stats.PlatformNet != -15.5 || stats.FreeNet != -.5 || stats.PaidNet != -15 || stats.DoubleWins != 1 || stats.DoublePlatformNet != -10 {
 		t.Fatalf("stats: %+v %v", stats, e)
 	}
-	if len(stats.ByTier) != 3 || len(stats.Daily) != 1 || len(stats.TopWinners) != 1 || stats.TopWinners[0].UserNet != 10.5 {
+	if len(stats.ByTier) != 3 || len(stats.Daily) != 1 || len(stats.TopWinners) != 1 || stats.TopWinners[0].UserNet != 15.5 {
 		t.Fatalf("breakdown: %+v", stats)
 	}
 	// Multi-day + bomb + failed double checks across ranges.
@@ -324,13 +324,13 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 		t.Fatal(e)
 	}
 	allStats, e := repo.Stats(ctx, "2026-12-08", "all")
-	if e != nil || allStats.Rounds != 3 || allStats.Players != 2 || allStats.StakeKept != 5 || math.Abs(allStats.BombDeducted-2.85) > 1e-7 || math.Abs(allStats.PlatformNet-(-2.65)) > 1e-7 {
+	if e != nil || allStats.Rounds != 3 || allStats.Players != 2 || allStats.StakeKept != 10 || math.Abs(allStats.BombDeducted-2.85) > 1e-7 || math.Abs(allStats.PlatformNet-(-7.65)) > 1e-7 {
 		t.Fatalf("allStats: %+v %v", allStats, e)
 	}
 	if len(allStats.Daily) != 2 || allStats.Daily[0].Date != "2026-12-08" || len(allStats.TopContributors) != 2 || allStats.TopContributors[0].UserID != 3 {
 		t.Fatalf("leaderboard/daily: %+v", allStats)
 	}
-	slotCheckBalance(t, db, 1, 20.5)
+	slotCheckBalance(t, db, 1, 25.5)
 }
 
 func assertNoForbiddenSlotStatusKeys(t *testing.T, data []byte) {
@@ -426,15 +426,16 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	for _, tc := range []struct {
 		balance     float64
 		bombRate    float64
+		miniReward  float64
 		smallReward float64
 		firstReward float64
 	}{
-		{49.99, .1, 6, .6},
-		{50, .03, 5, .5},
-		{200, .03, 5, .5},
-		{200.01, .2, 5, .5},
-		{500, .2, 5, .5},
-		{500.01, .2, 5, .5},
+		{49.99, .1, 6, 12, .6},
+		{50, .03, 5, 10, .5},
+		{200, .03, 5, 10, .5},
+		{200.01, .2, 5, 10, .5},
+		{500, .2, 5, 10, .5},
+		{500.01, .2, 5, 10, .5},
 	} {
 		if _, err = db.Exec(`UPDATE users SET balance=$1 WHERE id=3`, tc.balance); err != nil {
 			t.Fatal(err)
@@ -444,7 +445,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 			t.Fatal(err)
 		}
 		tier := s.Tiers[1]
-		if tier.BombRate != tc.bombRate || tier.Outcomes[2].Reward != tc.smallReward || s.Tiers[0].FirstReward != tc.firstReward || len(tier.Outcomes) != 7 {
+		if tier.BombRate != tc.bombRate || tier.Outcomes[1].Reward != tc.miniReward || tier.Outcomes[2].Reward != tc.smallReward || s.Tiers[0].FirstReward != tc.firstReward || len(tier.Outcomes) != 7 {
 			t.Fatalf("status at %v: %+v", tc.balance, s)
 		}
 		raw, err := json.Marshal(s)
@@ -462,7 +463,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	normalStatus := s.Tiers[1]
-	if normalStatus.BombRate != .1 || normalStatus.Outcomes[2].Reward != 6 || normalStatus.MaxBomb != 3.5 {
+	if normalStatus.BombRate != .1 || normalStatus.Outcomes[1].Reward != 6 || normalStatus.Outcomes[2].Reward != 12 || normalStatus.MaxBomb != 3.5 {
 		t.Fatalf("low status effective fields: %+v", normalStatus)
 	}
 	noDraw := func(int) (int, error) { t.Fatal("retried request drew randomness"); return 0, nil }
@@ -472,19 +473,19 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	beforeID, err := repo.Spin(ctx, 3, req, now, slotFixed(8150))
-	if err != nil || beforeID.Outcome != "small" || beforeID.Reward != 6 || beforeID.Bomb != 0 {
+	if err != nil || beforeID.Outcome != "small" || beforeID.Reward != 12 || beforeID.Principal != 0 || beforeID.Bomb != 0 {
 		t.Fatalf("low spin: %+v %v", beforeID, err)
 	}
-	slotCheckBalance(t, db, 3, 40)
+	slotCheckBalance(t, db, 3, 35)
 	updated, err := repo.Spin(ctx, 3, req, now, noDraw)
 	if err != nil || updated.ID != beforeID.ID {
 		t.Fatalf("idempotent retry after low rule spin: %+v %v", updated, err)
 	}
-	slotCheckBalance(t, db, 3, 40)
+	slotCheckBalance(t, db, 3, 35)
 	if _, err = repo.Settle(ctx, 3, beforeID.ID, "collect", now, slotFixed(0)); err != nil {
 		t.Fatal(err)
 	}
-	slotCheckBalance(t, db, 3, 46)
+	slotCheckBalance(t, db, 3, 47)
 
 	c.LowBalanceRewardMultiplier = 1.25
 	if err = repo.SaveConfig(ctx, c); err != nil {
@@ -494,7 +495,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	spin, err := repo.Spin(ctx, 3, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(8150))
-	if err != nil || spin.Reward != 6.25 {
+	if err != nil || spin.Reward != 12.5 || spin.Principal != 0 {
 		t.Fatalf("multiplied win: %+v %v", spin, err)
 	}
 
@@ -638,7 +639,7 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 	if free.BombRate != 0 || free.FirstReward != .63 || free.MaxBomb != 0 || len(free.Outcomes) != len(c.Tiers[0].Outcomes) {
 		t.Fatalf("zero low free rule: %+v", free)
 	}
-	if len(normal.Outcomes) != 7 || normal.Outcomes[2].Reward != 6.25 || normal.BombRate != .25 || normal.MaxBomb != 8.75 {
+	if len(normal.Outcomes) != 7 || normal.Outcomes[1].Reward != 6.25 || normal.Outcomes[2].Reward != 12.5 || normal.BombRate != .25 || normal.MaxBomb != 8.75 {
 		t.Fatalf("maximum low pool or post-fee max bomb: %+v", normal)
 	}
 
@@ -701,13 +702,14 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacySpin, err := repo.Spin(ctx, 4, legacyHigh, now, slotFixed(5000))
-	if err != nil || legacySpin.Outcome != "refund" {
+	if err != nil || legacySpin.Outcome != "mini" || legacySpin.Principal != 0 || legacySpin.Reward != 20 || legacySpin.Status != "pending" {
 		t.Fatalf("legacy high probability request: %+v %v", legacySpin, err)
 	}
-	slotCheckBalance(t, db, 4, 300)
+	slotCheckBalance(t, db, 4, 280)
 	if _, err = repo.Settle(ctx, 4, legacySpin.ID, "collect", now, slotFixed(0)); err != nil {
 		t.Fatal(err)
 	}
+	slotCheckBalance(t, db, 4, 300)
 
 	c.Tiers[2].HighBalanceBombRate = &highRate
 	if err = repo.SaveConfig(ctx, c); err != nil {
@@ -726,4 +728,232 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 		t.Fatalf("high bomb probability and rate not applied on spin: %+v %v", highBomb, err)
 	}
 	slotCheckBalance(t, db, 4, 140)
+}
+
+func TestSlotLegacyConfigMigrationAndMiniSettlement(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx, now := context.Background(), slotNow()
+
+	prodLegacyJSON := `{
+		"enabled": true,
+		"high_balance_enabled": false,
+		"high_balance_threshold": 200,
+		"low_balance_enabled": false,
+		"low_balance_threshold": 50,
+		"super_balance_enabled": false,
+		"super_balance_threshold": 500,
+		"low_balance_reward_multiplier": 1.25,
+		"tiers": [
+			{
+				"id": "free",
+				"cost": 0,
+				"daily_limit": 20,
+				"bomb_rate": 0.02,
+				"first_reward": 0.5,
+				"streak_bonuses": [1, 2.5, 10],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 5700, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 3000, "reward": 0.5},
+					{"id": "medium", "kind": "win", "probability": 800, "reward": 2.5},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 10},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 50},
+					{"id": "bomb", "kind": "bomb", "probability": 300, "reward": 0}
+				]
+			},
+			{
+				"id": "normal",
+				"cost": 5,
+				"daily_limit": 10,
+				"bomb_rate": 0.03,
+				"first_reward": 0,
+				"streak_bonuses": [5, 15, 50],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 4500, "reward": 0},
+					{"id": "refund", "kind": "refund", "probability": 3200, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 1500, "reward": 7.5},
+					{"id": "medium", "kind": "win", "probability": 500, "reward": 15},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 30},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 90},
+					{"id": "bomb", "kind": "bomb", "probability": 100, "reward": 0}
+				]
+			},
+			{
+				"id": "premium",
+				"cost": 20,
+				"daily_limit": 20,
+				"bomb_rate": 0.05,
+				"first_reward": 0,
+				"streak_bonuses": [20, 60, 200],
+				"outcomes": [
+					{"id": "miss", "kind": "miss", "probability": 4500, "reward": 0},
+					{"id": "refund", "kind": "refund", "probability": 3200, "reward": 0},
+					{"id": "small", "kind": "win", "probability": 1500, "reward": 30},
+					{"id": "medium", "kind": "win", "probability": 500, "reward": 60},
+					{"id": "large", "kind": "win", "probability": 150, "reward": 120},
+					{"id": "jackpot", "kind": "win", "probability": 50, "reward": 360},
+					{"id": "bomb", "kind": "bomb", "probability": 100, "reward": 0}
+				]
+			}
+		]
+	}`
+	if _, err := db.Exec(`INSERT INTO slot_settings(id, config) VALUES(1, $1::jsonb) ON CONFLICT(id) DO UPDATE SET config=EXCLUDED.config`, prodLegacyJSON); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := repo.Config(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Tiers[1].Outcomes[1].ID != "mini" || cfg.Tiers[1].Outcomes[1].Kind != "win" || cfg.Tiers[1].Outcomes[1].Reward != 5 || cfg.Tiers[1].Outcomes[2].Reward != 12.5 {
+		t.Fatalf("normal tier not migrated: %+v", cfg.Tiers[1].Outcomes)
+	}
+	if cfg.Tiers[2].Outcomes[1].ID != "mini" || cfg.Tiers[2].Outcomes[1].Reward != 20 || cfg.Tiers[2].Outcomes[5].Reward != 380 {
+		t.Fatalf("premium tier not migrated: %+v", cfg.Tiers[2].Outcomes)
+	}
+
+	if _, err = db.Exec(`UPDATE users SET balance=100 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	// Build streak to 2 with two small wins (roll 7700 under migrated normal pool).
+	for wantStreak := 1; wantStreak <= 2; wantStreak++ {
+		w, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(7700))
+		if err != nil || w.Outcome != "small" || w.Principal != 0 || w.Reward != 12.5 || w.Streak != wantStreak {
+			t.Fatalf("small win %d: %+v %v", wantStreak, w, err)
+		}
+		if _, err = repo.Settle(ctx, 1, w.ID, "collect", now, slotFixed(0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slotCheckBalance(t, db, 1, 115)
+
+	// mini preserves streak=2, sets Principal=0, Status="pending", and can be doubled (win) or doubled (lose) or collected.
+	miniWin, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || miniWin.Outcome != "mini" || miniWin.Principal != 0 || miniWin.Reward != 5 || miniWin.Status != "pending" || miniWin.Streak != 2 || miniWin.StreakBonus != 0 || miniWin.BalanceAfter != 110 {
+		t.Fatalf("mini spin before double win: %+v %v", miniWin, err)
+	}
+	settled, err := repo.Settle(ctx, 1, miniWin.ID, "double", now, slotFixed(0))
+	if err != nil || settled.Status != "doubled" || settled.Awarded != 10 || settled.BalanceAfter != 120 {
+		t.Fatalf("mini double win: %+v %v", settled, err)
+	}
+	slotCheckBalance(t, db, 1, 120)
+
+	miniLose, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || miniLose.Streak != 2 || miniLose.BalanceAfter != 115 {
+		t.Fatalf("mini spin before double loss: %+v %v", miniLose, err)
+	}
+	settled, err = repo.Settle(ctx, 1, miniLose.ID, "double", now, slotFixed(1))
+	if err != nil || settled.Status != "double_lost" || settled.Awarded != 0 || settled.BalanceAfter != 115 {
+		t.Fatalf("mini double loss: %+v %v", settled, err)
+	}
+	slotCheckBalance(t, db, 1, 115)
+
+	miniCollect, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || miniCollect.Streak != 2 || miniCollect.BalanceAfter != 110 {
+		t.Fatalf("mini spin before collect: %+v %v", miniCollect, err)
+	}
+	settled, err = repo.Settle(ctx, 1, miniCollect.ID, "collect", now, slotFixed(0))
+	if err != nil || settled.Status != "collected" || settled.Awarded != 5 || settled.BalanceAfter != 115 {
+		t.Fatalf("mini collect: %+v %v", settled, err)
+	}
+
+	// Next non-mini win advances streak from preserved 2 -> 3 and grants streak bonus.
+	third, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(7700))
+	if err != nil || third.Streak != 3 || third.StreakBonus != 5 || third.Principal != 0 {
+		t.Fatalf("third win after mini did not preserve streak=2: %+v %v", third, err)
+	}
+	settled, err = repo.Settle(ctx, 1, third.ID, "collect", now, slotFixed(0))
+	if err != nil || settled.Awarded != 17.5 || settled.BalanceAfter != 127.5 {
+		t.Fatalf("third win collect: %+v %v", settled, err)
+	}
+
+	// Low-balance multiplier also applies to mini.
+	cfg.LowBalanceEnabled = true
+	if err = repo.SaveConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`UPDATE users SET balance=40 WHERE id=3`); err != nil {
+		t.Fatal(err)
+	}
+	lowMini, err := repo.Spin(ctx, 3, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || lowMini.Outcome != "mini" || lowMini.Principal != 0 || lowMini.Reward != 6.25 || lowMini.BalanceAfter != 35 {
+		t.Fatalf("low balance mini: %+v %v", lowMini, err)
+	}
+	if _, err = repo.Settle(ctx, 3, lowMini.ID, "collect", now, slotFixed(0)); err != nil {
+		t.Fatal(err)
+	}
+	slotCheckBalance(t, db, 3, 41.25)
+}
+
+func TestSlotStatsMixedHistoricalRefundAndNewMini(t *testing.T) {
+	db := slotTestDB(t)
+	repo := NewSlotRepository(db)
+	ctx, now := context.Background(), slotNow()
+	if _, err := repo.Config(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed 3 historical rows for user 2 using the legacy principal-returned model.
+	for _, row := range []struct {
+		outcome   string
+		principal float64
+		reward    float64
+		streak    int
+		status    string
+		awarded   float64
+	}{
+		{"refund", 5, 0, 0, "settled", 0},
+		{"small", 5, 5, 1, "collected", 5},
+		{"small", 5, 5, 2, "double_lost", 0},
+	} {
+		if _, err := db.Exec(
+			`INSERT INTO user_slot_rounds(user_id,request_id,play_date,tier,outcome,cost,principal,reward,streak_bonus,bomb,streak,status,awarded,balance_after,created_at,expires_at,settled_at) VALUES(2,$1::uuid,'2026-12-07','normal',$2,5,$3,$4,0,0,$5,$6,$7,0,$8,$9,$8)`,
+			uuid.NewString(), row.outcome, row.principal, row.reward, row.streak, row.status, row.awarded, now, now.Add(time.Minute),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Run 3 new-model spins for user 1: mini collect, mini double win, small double loss.
+	if _, err := db.Exec(`UPDATE users SET balance=100 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	r1, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || r1.Outcome != "mini" || r1.Principal != 0 {
+		t.Fatalf("new mini 1: %+v %v", r1, err)
+	}
+	if _, err = repo.Settle(ctx, 1, r1.ID, "collect", now, slotFixed(0)); err != nil {
+		t.Fatal(err)
+	}
+	r2, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(5000))
+	if err != nil || r2.Outcome != "mini" || r2.Principal != 0 {
+		t.Fatalf("new mini 2: %+v %v", r2, err)
+	}
+	if _, err = repo.Settle(ctx, 1, r2.ID, "double", now, slotFixed(0)); err != nil {
+		t.Fatal(err)
+	}
+	r3, err := repo.Spin(ctx, 1, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(8000))
+	if err != nil || r3.Outcome != "small" || r3.Principal != 0 {
+		t.Fatalf("new small 3: %+v %v", r3, err)
+	}
+	if _, err = repo.Settle(ctx, 1, r3.ID, "double", now, slotFixed(1)); err != nil {
+		t.Fatal(err)
+	}
+	slotCheckBalance(t, db, 1, 100)
+
+	stats, err := repo.Stats(ctx, "2026-12-07", "today")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Rounds != 6 || stats.Players != 2 || stats.PaidCost != 30 || stats.PrincipalReturned != 15 || stats.StakeKept != 15 || stats.PaidAwarded != 20 || stats.PlatformNet != -5 || stats.PaidNet != -5 || stats.DoubleWins != 1 || stats.DoubleLosses != 2 || stats.DoublePlatformNet != 10 {
+		t.Fatalf("mixed historical+new stats mismatch: %+v", stats)
+	}
+	s1, err := repo.Status(ctx, 1, now)
+	if err != nil || s1.TodayNet != 0 {
+		t.Fatalf("user 1 today_net mismatch: %+v %v", s1, err)
+	}
+	s2, err := repo.Status(ctx, 2, now)
+	if err != nil || s2.TodayNet != 5 {
+		t.Fatalf("user 2 today_net mismatch: %+v %v", s2, err)
+	}
 }

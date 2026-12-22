@@ -3,7 +3,7 @@ export type SlotSymbolId =
   | 'large'
   | 'medium'
   | 'small'
-  | 'refund'
+  | 'mini'
   | 'bomb'
   | 'miss'
 
@@ -12,8 +12,8 @@ export type SlotOutcomeType =
   | 'large'
   | 'medium'
   | 'small'
+  | 'mini'
   | 'guaranteed'
-  | 'refund'
   | 'bomb'
   | 'miss'
 
@@ -23,7 +23,6 @@ export type RevealEffect =
   | 'jackpot'
   | 'big-win'
   | 'win'
-  | 'refund'
   | 'bomb'
   | 'near-miss'
   | 'miss'
@@ -38,8 +37,8 @@ export const SLOT_SYMBOLS: readonly SlotSymbolSpec[] = [
   { id: 'jackpot', accentClass: 'text-amber-300', glowColor: 'rgba(251, 191, 36, 0.5)' },
   { id: 'large', accentClass: 'text-fuchsia-300', glowColor: 'rgba(232, 121, 249, 0.45)' },
   { id: 'medium', accentClass: 'text-emerald-300', glowColor: 'rgba(52, 211, 153, 0.45)' },
-  { id: 'small', accentClass: 'text-sky-300', glowColor: 'rgba(56, 189, 248, 0.4)' },
-  { id: 'refund', accentClass: 'text-indigo-300', glowColor: 'rgba(129, 140, 248, 0.4)' },
+  { id: 'small', accentClass: 'text-teal-300', glowColor: 'rgba(20, 184, 166, 0.4)' },
+  { id: 'mini', accentClass: 'text-sky-300', glowColor: 'rgba(56, 189, 248, 0.4)' },
   { id: 'bomb', accentClass: 'text-rose-400', glowColor: 'rgba(251, 113, 133, 0.5)' },
   { id: 'miss', accentClass: 'text-slate-400', glowColor: 'rgba(148, 163, 184, 0.25)' }
 ] as const
@@ -96,11 +95,12 @@ export function planOutcomeReels(
         tension: 'none',
         effect: 'win'
       }
+    case 'mini':
     case 'refund':
       return {
-        targets: ['refund', 'refund', 'refund'],
+        targets: ['mini', 'mini', 'mini'],
         tension: 'none',
-        effect: 'refund'
+        effect: 'win'
       }
     case 'bomb':
       return {

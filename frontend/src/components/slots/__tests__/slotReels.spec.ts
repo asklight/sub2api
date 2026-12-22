@@ -20,11 +20,11 @@ describe('slotReels', () => {
   it('defines 7 distinct symbol identifiers', () => {
     expect(SLOT_SYMBOLS).toHaveLength(7)
     expect(new Set(SLOT_SYMBOL_IDS)).toEqual(
-      new Set(['jackpot', 'large', 'medium', 'small', 'refund', 'bomb', 'miss'])
+      new Set(['jackpot', 'large', 'medium', 'small', 'mini', 'bomb', 'miss'])
     )
   })
 
-  it('maps winning, refund, and bomb outcomes to matching 3-reel targets and tension modes', () => {
+  it('maps winning, mini, legacy refund, and bomb outcomes to matching 3-reel targets and tension modes', () => {
     expect(planOutcomeReels('jackpot')).toEqual({
       targets: ['jackpot', 'jackpot', 'jackpot'],
       tension: 'gold',
@@ -50,10 +50,15 @@ describe('slotReels', () => {
       tension: 'none',
       effect: 'win'
     })
-    expect(planOutcomeReels('refund')).toEqual({
-      targets: ['refund', 'refund', 'refund'],
+    expect(planOutcomeReels('mini')).toEqual({
+      targets: ['mini', 'mini', 'mini'],
       tension: 'none',
-      effect: 'refund'
+      effect: 'win'
+    })
+    expect(planOutcomeReels('refund')).toEqual({
+      targets: ['mini', 'mini', 'mini'],
+      tension: 'none',
+      effect: 'win'
     })
     expect(planOutcomeReels('bomb')).toEqual({
       targets: ['bomb', 'bomb', 'bomb'],

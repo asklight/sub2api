@@ -106,29 +106,25 @@
       <circle cx="32" cy="32" r="2.2" fill="#99f6e4" />
     </svg>
 
-    <!-- Refund: indigo return shield -->
-    <svg v-else-if="symbol === 'refund'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
+    <!-- Mini: sky lucky sparkle coin -->
+    <svg v-else-if="symbol === 'mini'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="gid('indigo')" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#a5b4fc" />
-          <stop offset="55%" stop-color="#6366f1" />
-          <stop offset="100%" stop-color="#4338ca" />
+        <linearGradient :id="gid('sky')" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#7dd3fc" />
+          <stop offset="55%" stop-color="#0ea5e9" />
+          <stop offset="100%" stop-color="#0369a1" />
         </linearGradient>
       </defs>
-      <rect x="3" y="3" width="58" height="58" rx="16" fill="#6366f1" fill-opacity="0.12" stroke="#6366f1" stroke-opacity="0.3" stroke-width="1.5" />
-      <path d="M32 9l19 7.2v14.3c0 11.6-7.9 21-19 24.5-11.1-3.5-19-12.9-19-24.5V16.2L32 9z" :fill="gref('indigo')" />
-      <path d="M32 9v46c-11.1-3.5-19-12.9-19-24.5V16.2z" fill="#ffffff" fill-opacity="0.14" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#0ea5e9" fill-opacity="0.12" stroke="#0ea5e9" stroke-opacity="0.3" stroke-width="1.5" />
+      <circle cx="32" cy="32" r="20" :fill="gref('sky')" stroke="#075985" stroke-width="1.6" />
+      <circle cx="32" cy="32" r="15.2" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.2" />
       <path
-        d="M32 9l19 7.2v14.3c0 11.6-7.9 21-19 24.5-11.1-3.5-19-12.9-19-24.5V16.2L32 9z"
-        fill="none"
-        stroke="#3730a3"
-        stroke-width="1.6"
+        d="M32 19.5l3.2 9.3 9.3 3.2-9.3 3.2-3.2 9.3-3.2-9.3-9.3-3.2 9.3-3.2z"
+        fill="#ffffff"
+        stroke="#0369a1"
+        stroke-width="0.9"
         stroke-linejoin="round"
       />
-      <g transform="translate(20 19)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-        <path d="M3 3v5h5" />
-      </g>
     </svg>
 
     <!-- Bomb: charcoal body, crimson rim, orange spark -->

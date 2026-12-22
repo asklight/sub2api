@@ -27,7 +27,7 @@ type SlotOutcome struct {
 	ID          string  `json:"id"`
 	Kind        string  `json:"kind"`
 	Probability int     `json:"probability"` // Basis points, total 10,000.
-	Reward      float64 `json:"reward"`      // Net prize; the paid stake is returned separately.
+	Reward      float64 `json:"reward"`      // Gross prize; paid stake is not returned separately.
 }
 type SlotPlayerOutcome struct {
 	ID     string  `json:"id"`
@@ -90,6 +90,37 @@ func defaultSlotConfigScalars() SlotConfig {
 	}
 }
 
+// normalizeLegacyRefundOutcomes migrates legacy paid-tier "refund" + net-win configs
+// into the direct gross-payout "mini" model with identical expected value.
+func normalizeLegacyRefundOutcomes(c *SlotConfig) {
+	for i := range c.Tiers {
+		tier := &c.Tiers[i]
+		if tier.Cost <= 0 {
+			continue
+		}
+		hasRefund := false
+		for _, o := range tier.Outcomes {
+			if o.ID == "refund" || o.Kind == "refund" {
+				hasRefund = true
+				break
+			}
+		}
+		if !hasRefund {
+			continue
+		}
+		for j := range tier.Outcomes {
+			o := &tier.Outcomes[j]
+			if o.ID == "refund" || o.Kind == "refund" {
+				o.ID = "mini"
+				o.Kind = "win"
+				o.Reward = math.Round(tier.Cost*100) / 100
+			} else if o.Kind == "win" {
+				o.Reward = math.Round((o.Reward+tier.Cost)*100) / 100
+			}
+		}
+	}
+}
+
 // UnmarshalJSON fills the balance-rule defaults before decoding legacy settings.
 func (c *SlotConfig) UnmarshalJSON(data []byte) error {
 	type slotConfigJSON SlotConfig
@@ -97,16 +128,18 @@ func (c *SlotConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
-	*c = SlotConfig(decoded)
+	cfg := SlotConfig(decoded)
+	normalizeLegacyRefundOutcomes(&cfg)
+	*c = cfg
 	return nil
 }
 
 func DefaultSlotConfig() SlotConfig {
 	paid := func(cost float64) []SlotOutcome {
 		return []SlotOutcome{
-			{"miss", "miss", 4700, 0}, {"refund", "refund", 3000, 0},
-			{"small", "win", 1500, cost}, {"medium", "win", 500, 2 * cost},
-			{"large", "win", 150, 4 * cost}, {"jackpot", "win", 50, 9 * cost}, {"bomb", "bomb", 100, 0},
+			{"miss", "miss", 4700, 0}, {"mini", "win", 3000, cost},
+			{"small", "win", 1500, 2 * cost}, {"medium", "win", 500, 3 * cost},
+			{"large", "win", 150, 5 * cost}, {"jackpot", "win", 50, 10 * cost}, {"bomb", "bomb", 100, 0},
 		}
 	}
 	c := defaultSlotConfigScalars()
@@ -177,7 +210,7 @@ func (c SlotConfig) Validate() error {
 		}
 		expected := []string{"miss", "small", "medium", "large", "jackpot", "bomb"}
 		if i > 0 {
-			expected = []string{"miss", "refund", "small", "medium", "large", "jackpot", "bomb"}
+			expected = []string{"miss", "mini", "small", "medium", "large", "jackpot", "bomb"}
 		}
 		if len(t.Outcomes) != len(expected) {
 			return ErrSlotConfig
@@ -185,7 +218,7 @@ func (c SlotConfig) Validate() error {
 		total := 0
 		for j, o := range t.Outcomes {
 			kind := "win"
-			if o.ID == "miss" || o.ID == "bomb" || o.ID == "refund" {
+			if o.ID == "miss" || o.ID == "bomb" {
 				kind = o.ID
 			}
 			if o.ID != expected[j] || o.Kind != kind || o.Probability < 0 || o.Probability > 10000 || !validSlotMoney(o.Reward) || (kind != "win" && o.Reward != 0) || (kind == "win" && o.Reward <= 0) {
@@ -447,19 +480,18 @@ func SlotResult(t SlotTier, roll, plays, streak int, balance float64) SlotRound 
 	r := SlotRound{Tier: t.ID, Outcome: o.ID, Cost: t.Cost, Reward: o.Reward, Status: "settled", Streak: streak}
 	switch o.Kind {
 	case "win":
-		r.Principal = t.Cost
-		r.Streak++
-		for i, n := range []int{3, 5, 7} {
-			if r.Streak == n {
-				r.StreakBonus = t.StreakBonuses[i]
+		if o.ID != "mini" {
+			r.Streak++
+			for i, n := range []int{3, 5, 7} {
+				if r.Streak == n {
+					r.StreakBonus = t.StreakBonuses[i]
+				}
+			}
+			if r.Streak >= 7 {
+				r.Streak = 0
 			}
 		}
-		if r.Streak >= 7 {
-			r.Streak = 0
-		}
 		r.Status = "pending"
-	case "refund":
-		r.Principal = t.Cost
 	case "bomb":
 		r.Bomb = SlotMaxBomb(t, balance)
 		r.Streak = 0

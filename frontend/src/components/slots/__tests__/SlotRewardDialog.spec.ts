@@ -93,6 +93,16 @@ describe('SlotRewardDialog', () => {
     expect(w.emitted('collect')).toHaveLength(1)
   })
 
+  it('uses the sky tone and mini emblem for paid mini prizes without principal rows', async () => {
+    const w = mountDialog({ pending: round({ tier: 'premium', outcome: 'mini', cost: 20, reward: 20, streak: 0 }), seconds: 45 })
+    await nextTick()
+    expect(w.get('[data-testid="slots-reward-hero"] [data-symbol]').attributes('data-symbol')).toBe('mini')
+    expect(w.get('[data-testid="slots-reward-hero"]').attributes('data-tier-tone')).toBe('sky')
+    expect(w.get('[data-testid="slots-reward-total"]').text()).toBe('$20.00')
+    expect(w.text()).toContain(enSlots.mini)
+    expect(w.text()).not.toContain(enSlots.principal)
+  })
+
   it('uses the teal tone for small prizes and disables doubling once the countdown ends', async () => {
     const w = mountDialog({ pending: round(), seconds: 0 })
     await nextTick()

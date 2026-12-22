@@ -263,6 +263,7 @@ export interface LandOutcomeMeta {
   reward?: number
   bomb?: number
   streakBonus?: number
+  cost?: number
 }
 
 type ReelState = 'idle' | 'spinning' | 'settling' | 'landed'
@@ -385,7 +386,8 @@ function applyLatestToIdleReels(latestRound: SlotRound | null | undefined) {
   revealedMeta.value = {
     reward: latestRound.reward,
     bomb: latestRound.bomb,
-    streakBonus: latestRound.streak_bonus
+    streakBonus: latestRound.streak_bonus,
+    cost: latestRound.cost
   }
   reels.value = [
     { state: 'idle', window: buildStaticReelWindow(0, plan.targets[0]), strip: [], durationMs: 0 },
@@ -489,9 +491,6 @@ function triggerRevealAudioAndEffects(outcome: string, plan: ReelPlan, meta?: La
     case 'win':
       showParticles.value = !reducedMotion.value
       slotAudio.playWin(outcome === 'medium' ? 'medium' : 'small')
-      break
-    case 'refund':
-      slotAudio.playRefund()
       break
     case 'bomb':
       if (!reducedMotion.value) {
@@ -736,7 +735,7 @@ const headerBadgeText = computed(() => {
  * pointers). Teal follows the Sub2API primary palette; semantic colors only appear
  * at tension / reveal peaks.
  */
-type CabinetTone = 'idle' | 'live' | 'gold' | 'danger' | 'win' | 'refund' | 'near'
+type CabinetTone = 'idle' | 'live' | 'gold' | 'danger' | 'win' | 'near'
 
 const tone = computed<CabinetTone>(() => {
   if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') return 'danger'
@@ -745,7 +744,6 @@ const tone = computed<CabinetTone>(() => {
   }
   if (phase.value === 'spinning' || phase.value === 'settling') return 'live'
   if (activeEffect.value === 'win') return 'win'
-  if (activeEffect.value === 'refund') return 'refund'
   if (activeEffect.value === 'near-miss') return 'near'
   return 'idle'
 })
@@ -756,7 +754,6 @@ const PILL_CLASS: Record<CabinetTone, string> = {
   gold: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
   danger: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
   win: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
-  refund: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300',
   near: 'border-amber-200 bg-amber-50/80 text-amber-700 dark:border-amber-500/30 dark:bg-amber-400/10 dark:text-amber-300'
 }
 
@@ -766,7 +763,6 @@ const DOT_CLASS: Record<CabinetTone, string> = {
   gold: 'bg-amber-500 animate-pulse',
   danger: 'bg-rose-500 animate-pulse',
   win: 'bg-emerald-500',
-  refund: 'bg-indigo-500',
   near: 'bg-amber-400'
 }
 
@@ -776,7 +772,6 @@ const POINTER_CLASS: Record<CabinetTone, string> = {
   gold: 'text-amber-500 dark:text-amber-400',
   danger: 'text-rose-500 dark:text-rose-400',
   win: 'text-emerald-500 dark:text-emerald-400',
-  refund: 'text-indigo-500 dark:text-indigo-400',
   near: 'text-amber-500/80 dark:text-amber-400/80'
 }
 
@@ -786,7 +781,6 @@ const PAYLINE_CLASS: Record<CabinetTone, string> = {
   gold: 'border-amber-500/80 bg-amber-400/10 shadow-[0_0_18px_rgba(245,158,11,0.28)] dark:border-amber-400/80 dark:shadow-[0_0_20px_rgba(251,191,36,0.3)]',
   danger: 'border-rose-500/80 bg-rose-500/10 shadow-[0_0_18px_rgba(244,63,94,0.26)] dark:border-rose-400/80 dark:shadow-[0_0_20px_rgba(244,63,94,0.32)]',
   win: 'border-emerald-500/80 bg-emerald-500/10 shadow-[0_0_16px_rgba(16,185,129,0.24)] dark:border-emerald-400/80',
-  refund: 'border-indigo-500/70 bg-indigo-500/10 shadow-[0_0_14px_rgba(99,102,241,0.22)] dark:border-indigo-400/70',
   near: 'border-amber-500/50 bg-amber-400/[0.06] dark:border-amber-400/40'
 }
 
@@ -843,9 +837,6 @@ function rowCellClass(reelIndex: number, rowIdx: number, sym: SlotSymbolId): str
   ) {
     return reducedMotion.value ? 'scale-105' : 'slot-win-pop'
   }
-  if (phase.value === 'revealed' && activeEffect.value === 'refund') {
-    return 'scale-105 drop-shadow-[0_0_10px_rgba(99,102,241,0.35)]'
-  }
   return ''
 }
 
@@ -859,8 +850,6 @@ function indicatorPipClass(index: number): string {
       return 'bg-primary-500 slot-pip-chase'
     case 'win':
       return 'bg-emerald-500'
-    case 'refund':
-      return 'bg-indigo-500'
     case 'near':
       return index === 2 ? 'bg-amber-400' : 'bg-gray-300 dark:bg-dark-600'
     case 'idle':
@@ -886,6 +875,25 @@ const statusBannerText = computed(() => {
     const outcomeText = t(`slots.${outcome}`)
     if (activeEffect.value === 'near-miss') {
       return `${outcomeText} · ${t('slots.nearMissHint')}`
+    }
+    if (outcome === 'bomb') {
+      const bombAmount = revealedMeta.value?.bomb ?? props.latest?.bomb ?? 0
+      const entryCost = revealedMeta.value?.cost ?? props.latest?.cost ?? 0
+      if (bombAmount > 0 && entryCost > 0) {
+        return `${t('slots.result')} · ${outcomeText} · ${t('slots.bombLossTotal', {
+          bomb: formatMoney(bombAmount),
+          total: formatMoney(bombAmount + entryCost)
+        })}`
+      }
+      if (bombAmount > 0) {
+        return `${t('slots.result')} · ${outcomeText} · ${t('slots.bombLossOnly', {
+          bomb: formatMoney(bombAmount)
+        })}`
+      }
+      if (entryCost > 0) {
+        return `${t('slots.result')} · ${outcomeText} · −${formatMoney(entryCost)}`
+      }
+      return `${t('slots.result')} · ${outcomeText}`
     }
     const totalWin = (revealedMeta.value?.reward ?? 0) + (revealedMeta.value?.streakBonus ?? 0)
     if (totalWin > 0) {

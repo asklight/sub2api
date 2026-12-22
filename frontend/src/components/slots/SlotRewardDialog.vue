@@ -284,26 +284,30 @@ const outcomeSymbol = computed<SlotSymbolId>(() => {
   return (SLOT_SYMBOL_IDS as readonly string[]).includes(id) ? (id as SlotSymbolId) : 'small'
 })
 
-type Tone = 'gold' | 'emerald' | 'primary'
+type Tone = 'gold' | 'emerald' | 'sky' | 'primary'
 const tone = computed<Tone>(() => {
   const id = props.pending?.outcome
   if (id === 'jackpot' || id === 'large') return 'gold'
   if (id === 'medium') return 'emerald'
+  if (id === 'mini') return 'sky'
   return 'primary'
 })
 const heroClass = computed(() => ({
   gold: 'border-amber-200/80 from-amber-50/90 to-white dark:border-amber-500/30 dark:from-amber-500/10 dark:to-dark-800/80',
   emerald: 'border-emerald-200/80 from-emerald-50/90 to-white dark:border-emerald-500/30 dark:from-emerald-500/10 dark:to-dark-800/80',
+  sky: 'border-sky-200/80 from-sky-50/90 to-white dark:border-sky-500/30 dark:from-sky-500/10 dark:to-dark-800/80',
   primary: 'border-primary-200/80 from-primary-50/90 to-white dark:border-primary-500/30 dark:from-primary-500/10 dark:to-dark-800/80'
 })[tone.value])
 const pillClass = computed(() => ({
   gold: 'bg-amber-100 text-amber-800 dark:bg-amber-500/[0.15] dark:text-amber-300',
   emerald: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/[0.15] dark:text-emerald-300',
+  sky: 'bg-sky-100 text-sky-800 dark:bg-sky-500/[0.15] dark:text-sky-300',
   primary: 'bg-primary-100 text-primary-800 dark:bg-primary-500/[0.15] dark:text-primary-300'
 })[tone.value])
 const amountClass = computed(() => ({
   gold: 'text-amber-600 dark:text-amber-400',
   emerald: 'text-emerald-600 dark:text-emerald-400',
+  sky: 'text-sky-600 dark:text-sky-400',
   primary: 'text-primary-600 dark:text-primary-400'
 })[tone.value])
 

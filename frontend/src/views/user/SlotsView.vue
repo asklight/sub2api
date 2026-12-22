@@ -60,7 +60,7 @@
               <SlotSymbolIcon :symbol="outcomeSymbol(outcome.id)" size="sm" />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium text-gray-700 dark:text-dark-200">{{ t(`slots.${outcome.id}`) }}</p>
-                <p class="mt-0.5 break-words text-sm font-semibold tabular-nums" :class="outcomeRewardClass(outcome)">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : money(outcome.reward) }}</p>
+                <p class="mt-0.5 break-words text-sm font-semibold tabular-nums" :class="outcomeRewardClass(outcome)">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : money(outcome.reward) }}</p>
               </div>
             </div>
           </div>
@@ -70,8 +70,8 @@
           <div class="flex items-center justify-between gap-3 p-5 sm:p-6"><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('slots.history') }}</h2><button class="btn btn-secondary btn-sm" :disabled="loading || locked" @click="load">{{ t('slots.refresh') }}</button></div>
           <p v-if="!status.records.length" class="px-5 pb-6 text-sm text-gray-500 dark:text-dark-400 sm:px-6">{{ t('slots.empty') }}</p>
           <div v-else class="overflow-x-auto"><table class="w-full whitespace-nowrap text-sm">
-            <thead class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800/60 dark:text-dark-400"><tr><th v-for="key in ['time', 'tier', 'outcome', 'fee', 'principal', 'baseReward', 'bonus', 'bombLoss', 'credited', 'net', 'status']" :key="key" class="px-4 py-3 font-medium">{{ t(`slots.${key}`) }}</th></tr></thead>
-            <tbody class="tabular-nums text-gray-700 dark:text-dark-200"><tr v-for="r in status.records" :key="r.id" class="border-t border-gray-100 transition-colors hover:bg-gray-50/60 dark:border-dark-700 dark:hover:bg-dark-800/40"><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ dateTime(r.created_at) }}</td><td class="px-4 py-3">{{ t(`slots.${r.tier}`) }}</td><td class="px-4 py-2"><span class="inline-flex items-center gap-2"><SlotSymbolIcon :symbol="outcomeSymbol(r.outcome)" size="sm" />{{ t(`slots.${r.outcome}`) }}</span></td><td class="px-4 py-3">{{ money(r.cost) }}</td><td class="px-4 py-3">{{ money(r.principal) }}</td><td class="px-4 py-3">{{ money(r.reward) }}</td><td class="px-4 py-3">{{ money(r.streak_bonus) }}</td><td class="px-4 py-3">{{ money(r.bomb) }}</td><td class="px-4 py-3">{{ money(r.awarded) }}</td><td class="px-4 py-3 font-medium" :class="net(r) < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ signed(net(r)) }}</td><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ t(`slots.statuses.${r.status}`) }}</td></tr></tbody>
+            <thead class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800/60 dark:text-dark-400"><tr><th v-for="key in ['time', 'tier', 'outcome', 'fee', 'baseReward', 'bonus', 'bombLoss', 'credited', 'net', 'status']" :key="key" class="px-4 py-3 font-medium">{{ t(`slots.${key}`) }}</th></tr></thead>
+            <tbody class="tabular-nums text-gray-700 dark:text-dark-200"><tr v-for="r in status.records" :key="r.id" class="border-t border-gray-100 transition-colors hover:bg-gray-50/60 dark:border-dark-700 dark:hover:bg-dark-800/40"><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ dateTime(r.created_at) }}</td><td class="px-4 py-3">{{ t(`slots.${r.tier}`) }}</td><td class="px-4 py-2"><span class="inline-flex items-center gap-2"><SlotSymbolIcon :symbol="outcomeSymbol(r.outcome)" size="sm" />{{ t(`slots.${r.outcome}`) }}</span></td><td class="px-4 py-3">{{ money(r.cost) }}</td><td class="px-4 py-3">{{ money(r.reward) }}</td><td class="px-4 py-3">{{ money(r.streak_bonus) }}</td><td class="px-4 py-3">{{ money(r.bomb) }}</td><td class="px-4 py-3">{{ money(r.awarded + r.principal) }}</td><td class="px-4 py-3 font-medium" :class="net(r) < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ signed(net(r)) }}</td><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ t(`slots.statuses.${r.status}`) }}</td></tr></tbody>
           </table></div>
         </div>
       </template>
@@ -148,9 +148,9 @@ const signed = (v: number) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`
 const percent = (v: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(v)
 const dateTime = (v: string) => new Intl.DateTimeFormat(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' }).format(new Date(v))
 const net = (r: SlotRound) => -r.cost + r.principal - r.bomb + r.awarded
-// Prize-pool and history rows reuse the exact reel emblems; the first-play guarantee shows the small-prize coin.
-const outcomeSymbol = (id: string): SlotSymbolId => id === 'guaranteed' ? 'small' : (SLOT_SYMBOL_IDS as readonly string[]).includes(id) ? id as SlotSymbolId : 'miss'
-const outcomeRewardClass = (o: SlotPlayerOutcome) => o.kind === 'bomb' ? 'text-amber-600 dark:text-amber-400' : o.kind === 'refund' ? 'text-indigo-600 dark:text-indigo-400' : o.kind === 'miss' ? 'text-gray-500 dark:text-dark-400' : 'text-primary-600 dark:text-primary-400'
+// Prize-pool and history rows reuse the exact reel emblems; first-play guarantee shows the small-prize coin, and legacy refund rows reuse the mini emblem.
+const outcomeSymbol = (id: string): SlotSymbolId => id === 'guaranteed' ? 'small' : id === 'refund' ? 'mini' : (SLOT_SYMBOL_IDS as readonly string[]).includes(id) ? id as SlotSymbolId : 'miss'
+const outcomeRewardClass = (o: SlotPlayerOutcome) => o.kind === 'bomb' ? 'text-amber-600 dark:text-amber-400' : o.kind === 'miss' ? 'text-gray-500 dark:text-dark-400' : 'text-primary-600 dark:text-primary-400'
 function remember(value: typeof unresolved.value) {
   unresolved.value = value
   try { if (value) sessionStorage.setItem(storageKey(), JSON.stringify(value)); else sessionStorage.removeItem(storageKey()) } catch { /* In-memory retries still use the same request ID if storage is unavailable. */ }
@@ -191,7 +191,8 @@ async function nextRound() {
     await cabinetRef.value?.landOnOutcome(r.outcome, {
       reward: r.reward,
       bomb: r.bomb,
-      streakBonus: r.streak_bonus
+      streakBonus: r.streak_bonus,
+      cost: r.cost
     })
     if (!active) return
     latest.value = r

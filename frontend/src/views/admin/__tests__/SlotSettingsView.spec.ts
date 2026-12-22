@@ -28,10 +28,14 @@ const sampleConfig: SlotConfig = {
     { id: 'free', cost: 0, daily_limit: 20, bomb_rate: 0.06, first_reward: 1, streak_bonuses: [1, 2, 3], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] },
     { id: 'normal', cost: 5, daily_limit: 5, bomb_rate: 0.09, first_reward: 0, streak_bonuses: [5, 10, 15], outcomes: [
       { id: 'miss', kind: 'miss', probability: 4500, reward: 0 },
-      { id: 'small', kind: 'win', probability: 5000, reward: 5 },
+      { id: 'mini', kind: 'win', probability: 1000, reward: 5 },
+      { id: 'small', kind: 'win', probability: 4000, reward: 8 },
       { id: 'bomb', kind: 'bomb', probability: 500, reward: 0 }
     ] },
-    { id: 'premium', cost: 20, daily_limit: 20, bomb_rate: 0.15, first_reward: 0, streak_bonuses: [20, 40, 60], outcomes: [{ id: 'miss', kind: 'miss', probability: 10000, reward: 0 }] }
+    { id: 'premium', cost: 20, daily_limit: 20, bomb_rate: 0.15, first_reward: 0, streak_bonuses: [20, 40, 60], outcomes: [
+      { id: 'miss', kind: 'miss', probability: 8000, reward: 0 },
+      { id: 'mini', kind: 'win', probability: 2000, reward: 20 }
+    ] }
   ]
 }
 function makeStats(range: SlotStatsRange): SlotStats {
@@ -263,6 +267,41 @@ describe('SlotSettingsView revenue dashboard', () => {
       'low_bomb_free',
       'super_bomb_free'
     ])
+  })
+
+  it('edits the paid-tier mini prize probability and gross reward like other win outcomes', async () => {
+    api.saveConfig.mockImplementation(async (value: SlotConfig) => value)
+    await render()
+    expect(wrapper!.text()).not.toContain(zhSlots.refund)
+    const miniRewards = wrapper!.findAll<HTMLInputElement>('[aria-label="幸运奖 奖金（美元）"]')
+    const miniProbabilities = wrapper!.findAll<HTMLInputElement>('[aria-label="幸运奖 概率（%）"]')
+    expect(miniRewards).toHaveLength(2)
+    expect(miniProbabilities).toHaveLength(2)
+    expect(miniRewards.map(input => input.element.value)).toEqual(['5', '20'])
+    expect(miniProbabilities.map(input => input.element.value)).toEqual(['10', '20'])
+    const normalMiss = wrapper!.findAll<HTMLInputElement>('[aria-label="空奖 概率（%）"]')[1]
+    await miniRewards[0].setValue('6.5')
+    await miniProbabilities[0].setValue('15')
+    await wrapper!.get('form').trigger('submit')
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    expect(wrapper!.text()).toContain(zhSlots.invalidConfig)
+    await normalMiss.setValue('40')
+    await miniRewards[1].setValue('25')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    const saved = api.saveConfig.mock.calls[0][0] as SlotConfig
+    expect(saved.tiers[1].outcomes).toEqual([
+      { id: 'miss', kind: 'miss', probability: 4000, reward: 0 },
+      { id: 'mini', kind: 'win', probability: 1500, reward: 6.5 },
+      { id: 'small', kind: 'win', probability: 4000, reward: 8 },
+      { id: 'bomb', kind: 'bomb', probability: 500, reward: 0 }
+    ])
+    expect(saved.tiers[2].outcomes).toEqual([
+      { id: 'miss', kind: 'miss', probability: 8000, reward: 0 },
+      { id: 'mini', kind: 'win', probability: 2000, reward: 25 }
+    ])
+    expect(saved.tiers.flatMap(tier => tier.outcomes).some(outcome => (outcome.kind as string) === 'refund')).toBe(false)
   })
 
   it('switches date ranges and displays platform net, daily trend, and user leaderboard', async () => {

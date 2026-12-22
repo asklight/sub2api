@@ -1,7 +1,7 @@
 import { apiClient } from './client'
 
-export interface SlotOutcome { id: string; kind: 'miss' | 'win' | 'refund' | 'bomb'; probability: number; reward: number }
-export interface SlotPlayerOutcome { id: string; kind: 'miss' | 'win' | 'refund' | 'bomb'; reward: number }
+export interface SlotOutcome { id: string; kind: 'miss' | 'win' | 'bomb'; probability: number; reward: number }
+export interface SlotPlayerOutcome { id: string; kind: 'miss' | 'win' | 'bomb'; reward: number }
 export interface SlotTier {
   id: 'free' | 'normal' | 'premium'
   cost: number
