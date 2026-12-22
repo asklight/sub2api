@@ -20,12 +20,13 @@
                 <span class="mt-3 block text-xs opacity-75">{{ t('slots.remaining', { count: tier.remaining, total: tier.daily_limit }) }}</span>
               </button>
             </div>
-            <div class="my-6 rounded-2xl border border-gray-100 bg-gray-50/80 px-4 py-8 text-center dark:border-dark-700 dark:bg-dark-800/60 sm:py-10">
-              <p class="text-xs font-medium tracking-widest text-gray-400 dark:text-dark-400">{{ t('slots.machineHint') }}</p>
-              <div class="mx-auto my-6 flex max-w-sm justify-center gap-3 sm:gap-5" :aria-label="spinning ? t('slots.playing') : latest ? t(`slots.${latest.outcome}`) : t('slots.ready')">
-                <div v-for="(symbol, i) in symbols" :key="i" class="flex h-20 w-20 items-center justify-center rounded-xl border border-gray-200 bg-white text-4xl font-semibold text-primary-500 shadow-sm dark:border-dark-600 dark:bg-dark-900 dark:text-primary-400 sm:h-24 sm:w-24" :class="{ 'slot-spinning': spinning }" :style="{ animationDelay: `${i * 80}ms` }" aria-hidden="true">{{ symbol }}</div>
-              </div>
-              <p class="min-h-6 text-sm font-medium text-gray-700 dark:text-dark-200" role="status" aria-live="polite">{{ spinning ? t('slots.playing') : latest ? `${t('slots.result')} · ${t(`slots.${latest.outcome}`)}` : t('slots.ready') }}</p>
+            <div class="my-6">
+              <SlotMachineCabinet
+                ref="cabinetRef"
+                :latest="latest"
+                :spinning="spinning"
+                :disabled="locked"
+              />
             </div>
             <template v-if="current">
               <div class="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -92,12 +93,15 @@ import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import SlotMachineCabinet from '@/components/slots/SlotMachineCabinet.vue'
 import { slotsAPI, type SlotPlayerOutcome, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { extractApiErrorMessage } from '@/utils/apiError'
+import { slotAudio } from '@/utils/slotAudio'
 
 const { t, locale } = useI18n(), app = useAppStore(), auth = useAuthStore()
+const cabinetRef = ref<InstanceType<typeof SlotMachineCabinet> | null>(null)
 const status = ref<SlotStatus | null>(null), latest = ref<SlotRound | null>(null)
 const selected = ref<SlotTier['id']>('free')
 const loading = ref(false), spinning = ref(false), settling = ref(false)
@@ -128,7 +132,6 @@ const pending = computed(() => status.value?.pending ?? null)
 const seconds = computed(() => pending.value ? Math.max(0, Math.ceil((Date.parse(pending.value.expires_at) - clock.value - offset.value) / 1000)) : 0)
 const locked = computed(() => spinning.value || settling.value || !!pending.value || batchLeft.value > 0 || !!unresolved.value)
 const canPlay = computed(() => !loading.value && !spinning.value && !settling.value && !pending.value && !batchLeft.value && (unresolved.value || (status.value?.enabled && current.value && current.value.remaining > 0 && status.value.balance >= current.value.cost)))
-const symbols = computed(() => latest.value?.outcome === 'bomb' ? ['●', '✕', '●'] : latest.value?.outcome === 'miss' ? ['◆', '✦', '★'] : latest.value ? ['★', '★', '★'] : ['✦', '★', '✦'])
 const money = (v: number) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(v)
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`
 const percent = (v: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(v)
@@ -162,18 +165,28 @@ function start(count: number) {
 }
 async function nextRound() {
   if (!active || batchLeft.value <= 0 || pending.value || spinning.value) return
+  slotAudio.unlock()
   spinning.value = true; error.value = ''; batchLeft.value--
+  cabinetRef.value?.startSpin()
   const request: SavedSpin = unresolved.value ?? { tier: selected.value, key: crypto.randomUUID() }
   remember(request)
   let refreshed = true
   try {
     const r = await slotsAPI.spin(request.tier, request.key)
-    remember(null); latest.value = r
+    remember(null)
+    await cabinetRef.value?.landOnOutcome(r.outcome, {
+      reward: r.reward,
+      bomb: r.bomb,
+      streakBonus: r.streak_bonus
+    })
+    if (!active) return
+    latest.value = r
     if (status.value) { status.value.balance = r.balance_after; status.value.pending = r.status === 'pending' ? r : null }
     refreshed = await load()
     if (refreshed) await refreshBalance()
     else batchLeft.value = 0
   } catch (e) {
+    cabinetRef.value?.abortSpin()
     error.value = extractApiErrorMessage(e, t('slots.actionFailed'))
     batchLeft.value = 0
     if (isAxiosError(e) && e.response && e.response.status >= 400 && e.response.status < 500) remember(null)
@@ -210,9 +223,3 @@ onMounted(async () => {
 onBeforeRouteLeave(async () => { batchLeft.value = 0; if (spinning.value || settling.value) return false; if (pending.value) return await settle('collect', false); return true })
 onUnmounted(() => { active = false; clearInterval(timer); window.removeEventListener('focus', focus) })
 </script>
-
-<style scoped>
-.slot-spinning { animation: slot-spin 0.35s ease-in-out infinite alternate; }
-@keyframes slot-spin { from { transform: translateY(-5px); opacity: 0.4; } to { transform: translateY(5px); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .slot-spinning { animation: none; } }
-</style>

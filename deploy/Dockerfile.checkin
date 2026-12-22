@@ -2,4 +2,4 @@
 # Pull weishaw/sub2api:0.2.32 and tag it sub2api:upstream-0.2.32 before building.
 FROM sub2api:upstream-0.2.32
 COPY --chown=sub2api:sub2api sub2api /app/sub2api
-LABEL org.opencontainers.image.version="0.2.32-custom.1"
+LABEL org.opencontainers.image.version="0.2.32-custom.2"

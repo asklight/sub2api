@@ -6,6 +6,8 @@ export default {
   exhausted: '今日次数已用完', disabled: '老虎机暂未开放', loading: '加载中…', retry: '重试', retryRound: '重试本局',
   loadFailed: '加载老虎机失败，请重试', actionFailed: '本局操作未完成，请重试', uncertain: '本局结果待确认。重试会继续同一局，不会重复扣款。',
   machineHint: '每天一点好运气', ready: '选择档位，开启今日好运', result: '本局结果', prizePool: '本档奖池', outcome: '结果',
+  turboOn: '极速：开', turboOff: '极速：关', soundOn: '音效：开', soundOff: '音效：关',
+  suspenseWin: '即将揭晓…', suspenseBomb: '高危预警…', nearMissHint: '差一点点！', paylineLabel: '中奖线',
   miss: '空奖', refund: '返本', small: '小奖', medium: '中奖', large: '大奖', jackpot: '头奖', bomb: '炸弹', guaranteed: '首抽保底',
   bombPrize: '按余额比例扣款', refundPrize: '返还本金', rules: '本档规则', maxLoss: '本局最多损失 {amount}（含费用）',
   bombRule: '每次炸弹额外扣除入场费后余额的 {rate}%，无单次或每日金额上限；今日已扣 {used}。',

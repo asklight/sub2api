@@ -6,6 +6,8 @@ export default {
   exhausted: 'No plays left today', disabled: 'Slots are currently disabled', loading: 'Loading…', retry: 'Retry', retryRound: 'Retry this round',
   loadFailed: 'Could not load slots. Please retry.', actionFailed: 'Could not complete this action. Please retry.', uncertain: 'This round is awaiting confirmation. Retrying resumes the same round without another charge.',
   machineHint: 'A little luck, every day', ready: 'Choose a tier and try your luck', result: 'Round result', prizePool: 'Prize pool', outcome: 'Outcome',
+  turboOn: 'Turbo: On', turboOff: 'Turbo: Off', soundOn: 'Sound: On', soundOff: 'Sound: Off',
+  suspenseWin: 'Almost there…', suspenseBomb: 'Danger incoming…', nearMissHint: 'So close!', paylineLabel: 'Payline',
   miss: 'No prize', refund: 'Stake returned', small: 'Small prize', medium: 'Prize', large: 'Big prize', jackpot: 'Jackpot', bomb: 'Bomb', guaranteed: 'First-play guarantee',
   bombPrize: 'Balance percentage penalty', refundPrize: 'Stake returned', rules: 'Tier rules', maxLoss: 'Maximum loss this round: {amount} (including fee)',
   bombRule: 'Each bomb deducts {rate}% of the balance after entry, with no per-round or daily amount cap. Deducted today: {used}.',

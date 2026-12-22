@@ -15,11 +15,31 @@ vi.mock('@/components/common/BaseDialog.vue', () => ({ default: { props: ['show'
 
 let wrapper: VueWrapper | undefined
 let state: SlotStatus
-const pending = (id = 1): SlotRound => ({ id, request_id: crypto.randomUUID(), date: '2026-12-07', tier: 'free', outcome: 'small', cost: 0, principal: 0, reward: .5, streak_bonus: 0, bomb: 0, streak: 1, status: 'pending', awarded: 0, balance_after: 100, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60000).toISOString(), settled_at: null })
+const pending = (id = 1, outcome = 'small'): SlotRound => ({ id, request_id: crypto.randomUUID(), date: '2026-12-07', tier: 'free', outcome, cost: 0, principal: 0, reward: .5, streak_bonus: 0, bomb: 0, streak: 1, status: 'pending', awarded: 0, balance_after: 100, created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60000).toISOString(), settled_at: null })
 const button = (name: string) => wrapper!.findAll('button').find(b => b.text() === name)!
 async function render() { wrapper = mount(SlotsView, { global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en: { slots } } })] } }); await flushPromises() }
+async function spinAndComplete(name = 'Spin', advanceMs = 4000) {
+  await button(name).trigger('click')
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(advanceMs)
+  await flushPromises()
+}
+
 beforeEach(() => {
-  vi.clearAllMocks(); sessionStorage.clear()
+  vi.clearAllMocks()
+  vi.useFakeTimers()
+  sessionStorage.clear()
+  localStorage.clear()
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes('prefers-reduced-motion') ? false : true,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn()
+  })) as unknown as typeof window.matchMedia
   state = {
     enabled: true,
     today: '2026-12-07',
@@ -71,12 +91,56 @@ describe('Lucky Slots reward flow', () => {
     expect(text).not.toContain('Base')
     expect(wrapper!.find('details').exists()).toBe(false)
 
-    await button('Spin').trigger('click')
-    await flushPromises()
+    await spinAndComplete('Spin')
     const dialog = wrapper!.find('[role="dialog"]')
     expect(dialog.exists()).toBe(true)
     expect(dialog.text()).not.toContain('50%')
     expect(dialog.text()).toContain(slots.doubleRisk)
+  })
+
+  it('delays reward dialog and balance/history updates until reel animation completes (anti-spoiler)', async () => {
+    api.spin.mockImplementationOnce(async (_tier: string, key: string) => {
+      const r = pending(1, 'jackpot')
+      r.request_id = key
+      r.reward = 25
+      r.balance_after = 125
+      state.pending = r
+      state.balance = 125
+      state.records.unshift(r)
+      return structuredClone(r)
+    })
+
+    await render()
+    await button('Spin').trigger('click')
+    await flushPromises()
+
+    // API resolved, but reels are still spinning/landing -> dialog & new balance must NOT appear yet.
+    expect(api.spin).toHaveBeenCalledTimes(1)
+    expect(api.status).toHaveBeenCalledTimes(1)
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper!.text()).not.toContain('$125.00')
+
+    // Mid-tension (Reel 2 landed, Reel 3 still decelerating) -> still no spoiler dialog.
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+
+    // Complete Reel 3 landing (3250ms) + reveal beat (450ms) -> dialog & updated balance appear.
+    await vi.advanceTimersByTimeAsync(1800)
+    await flushPromises()
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper!.text()).toContain('$125.00')
+    expect(api.status).toHaveBeenCalledTimes(2)
+  })
+
+  it('aborts cabinet spin cleanly when slotsAPI.spin rejects', async () => {
+    api.spin.mockRejectedValueOnce(new Error('network timeout'))
+    await render()
+    await button('Spin').trigger('click')
+    await flushPromises()
+
+    expect(wrapper!.get('.slot-cabinet').attributes('data-phase')).toBe('idle')
+    expect(wrapper!.text()).toContain('network timeout')
   })
 
   it('renders first-play guarantee plus win outcomes on first free play, and all outcomes on regular plays without probability labels', async () => {
@@ -158,8 +222,7 @@ describe('Lucky Slots reward flow', () => {
 
   it('invokes slotsAPI.spin with (tier, request_id) only', async () => {
     await render()
-    await button('Spin').trigger('click')
-    await flushPromises()
+    await spinAndComplete('Spin')
     expect(api.spin).toHaveBeenCalledTimes(1)
     expect(api.spin.mock.calls[0]).toHaveLength(2)
     expect(api.spin.mock.calls[0][0]).toBe('free')
@@ -174,8 +237,7 @@ describe('Lucky Slots reward flow', () => {
       return structuredClone({ ...state, server_time: new Date().toISOString() })
     })
     await render()
-    await button('5 free spins').trigger('click')
-    await flushPromises()
+    await spinAndComplete('5 free spins')
     expect(api.spin).toHaveBeenCalledTimes(1)
     expect(wrapper!.text()).toContain('refresh failed')
     state.pending = null
@@ -187,42 +249,56 @@ describe('Lucky Slots reward flow', () => {
   })
 
   it('pauses a five-spin batch at each reward and resumes only after settlement', async () => {
-    await render(); await button('5 free spins').trigger('click'); await flushPromises()
+    await render()
+    await spinAndComplete('5 free spins')
     expect(api.spin).toHaveBeenCalledTimes(1)
     expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
-    await button('Collect $0.50').trigger('click'); await flushPromises()
+    await button('Collect $0.50').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    await flushPromises()
     expect(api.settle).toHaveBeenCalledWith(1, 'collect')
     expect(api.spin).toHaveBeenCalledTimes(2)
     expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
   })
 
   it('closes the reward dialog by collecting and never redraws a settled failed double', async () => {
-    await render(); await button('Spin').trigger('click'); await flushPromises()
-    await button('Double to $1.00').trigger('click'); await flushPromises()
+    await render()
+    await spinAndComplete('Spin')
+    await button('Double to $1.00').trigger('click')
+    await flushPromises()
     expect(api.settle).toHaveBeenCalledTimes(1)
     expect(api.settle).toHaveBeenCalledWith(1, 'double')
     expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
-    await button('Spin').trigger('click'); await flushPromises()
-    await wrapper!.find('[aria-label="Close"]').trigger('click'); await flushPromises()
+    await spinAndComplete('Spin')
+    await wrapper!.find('[aria-label="Close"]').trigger('click')
+    await flushPromises()
     expect(api.settle).toHaveBeenLastCalledWith(2, 'collect')
   })
 
   it('restores a pending reward after reload and automatically collects it on timeout', async () => {
-    vi.useFakeTimers(); state.pending = pending(); state.records = [state.pending]
-    await render(); expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
-    await vi.advanceTimersByTimeAsync(61000); await flushPromises()
+    state.pending = pending()
+    state.records = [state.pending]
+    await render()
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(61000)
+    await flushPromises()
     expect(api.settle).toHaveBeenCalledTimes(1)
     expect(api.settle).toHaveBeenCalledWith(1, 'collect')
   })
 
   it('retries an uncertain request with the same ID, including after remount and legacy storage entries', async () => {
     api.spin.mockRejectedValueOnce(new Error('connection lost'))
-    await render(); await button('Spin').trigger('click'); await flushPromises()
+    await render()
+    await button('Spin').trigger('click')
+    await flushPromises()
     const key = api.spin.mock.calls[0][1]
-    wrapper!.unmount(); wrapper = undefined
+    wrapper!.unmount()
+    wrapper = undefined
     // Simulate legacy sessionStorage entry with extra old fields.
     sessionStorage.setItem('slots-round-42', JSON.stringify({ tier: 'free', key, bomb: 300, rulesKey: 'old-key' }))
-    await render(); await button('Retry this round').trigger('click'); await flushPromises()
+    await render()
+    await spinAndComplete('Retry this round')
     expect(api.spin.mock.calls[1]).toEqual(['free', key])
     expect(sessionStorage.getItem('slots-round-42')).toBeNull()
   })
