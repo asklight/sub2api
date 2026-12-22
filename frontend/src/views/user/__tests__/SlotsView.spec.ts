@@ -6,8 +6,9 @@ import slots from '@/i18n/locales/en/slots'
 import type { SlotRound, SlotStatus } from '@/api/slots'
 
 const api = vi.hoisted(() => ({ status: vi.fn(), spin: vi.fn(), settle: vi.fn() }))
+const appStore = vi.hoisted(() => ({ showSuccess: vi.fn(), showWarning: vi.fn() }))
 vi.mock('@/api/slots', () => ({ slotsAPI: api }))
-vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showWarning: vi.fn() }) }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => appStore }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 42 }, refreshUser: vi.fn().mockResolvedValue({}) }) }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -297,18 +298,118 @@ describe('Lucky Slots reward flow', () => {
     expect(wrapper!.find('[role="dialog"]').exists()).toBe(true)
   })
 
-  it('closes the reward dialog by collecting and never redraws a settled failed double', async () => {
+  it('flips in-dialog, shows a clear Double Lost result, and never redraws a settled failed double', async () => {
     await render()
     await spinAndComplete('Spin')
-    await button('Double to $1.00').trigger('click')
+    const double = wrapper!.get('[data-testid="slots-reward-double"]')
+    expect(double.text()).toContain('Double to $1.00')
+    await double.trigger('click')
     await flushPromises()
     expect(api.settle).toHaveBeenCalledTimes(1)
     expect(api.settle).toHaveBeenCalledWith(1, 'double')
+    // Flip suspense keeps the dialog open even though the server already answered.
+    expect(wrapper!.find('[data-testid="slots-doubling"]').exists()).toBe(true)
+    expect(wrapper!.text()).toContain(slots.doublingTitle)
+    expect(wrapper!.find('[data-testid="slots-double-result"]').exists()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(480)
+    await flushPromises()
+    const dialog = wrapper!.get('[role="dialog"]')
+    expect(dialog.text()).toContain(slots.doubleLoseTitle)
+    expect(dialog.get('[data-testid="slots-double-result"]').attributes('data-result')).toBe('double_lost')
+    expect(dialog.get('[data-testid="slots-double-before"]').text()).toBe('$0.50')
+    expect(dialog.get('[data-testid="slots-double-after"]').text()).toBe('$0.00')
+    expect(dialog.text()).not.toMatch(/%/)
+    expect(appStore.showWarning).toHaveBeenCalledWith(slots.doubleLost)
+    expect(appStore.showSuccess).not.toHaveBeenCalled()
+    // The main controls stay locked while the result is on screen.
+    expect(button('Spin').attributes('disabled')).toBeDefined()
+
+    await button('Done').trigger('click')
+    await flushPromises()
     expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    expect(api.settle).toHaveBeenCalledTimes(1)
+    expect(api.spin).toHaveBeenCalledTimes(1)
+
     await spinAndComplete('Spin')
     await wrapper!.find('[aria-label="Close"]').trigger('click')
     await flushPromises()
     expect(api.settle).toHaveBeenLastCalledWith(2, 'collect')
+    expect(api.settle).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a clear Double Succeeded! result with the doubled amount and updated balance', async () => {
+    api.settle.mockImplementationOnce(async (id: number) => {
+      const r = state.records.find(r => r.id === id)!
+      r.status = 'doubled'; r.awarded = 1; r.balance_after = 101
+      state.pending = null; state.balance = 101
+      return structuredClone(r)
+    })
+    await render()
+    await spinAndComplete('Spin')
+    await wrapper!.get('[data-testid="slots-reward-double"]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(480)
+    await flushPromises()
+
+    const dialog = wrapper!.get('[role="dialog"]')
+    expect(dialog.text()).toContain(slots.doubleWinTitle)
+    expect(dialog.get('[data-testid="slots-double-before"]').text()).toBe('$0.50')
+    expect(dialog.get('[data-testid="slots-double-after"]').text()).toBe('+$1.00')
+    expect(dialog.get('[data-testid="slots-balance-after"]').text()).toBe('$101.00')
+    expect(appStore.showSuccess).toHaveBeenCalledWith('Double succeeded: $1.00')
+    expect(appStore.showWarning).not.toHaveBeenCalled()
+
+    // Closing the result dialog only dismisses it; it never settles again.
+    await wrapper!.find('[aria-label="Close"]').trigger('click')
+    await flushPromises()
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    expect(api.settle).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits on a double result during a five-spin batch and continues only after Next spin', async () => {
+    await render()
+    await spinAndComplete('5 free spins')
+    await wrapper!.get('[data-testid="slots-reward-double"]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    await flushPromises()
+    // Result stays visible; the batch does not auto-advance behind it.
+    expect(wrapper!.text()).toContain(slots.doubleLoseTitle)
+    expect(api.spin).toHaveBeenCalledTimes(1)
+
+    await button('Next spin (4 left)').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(4000)
+    await flushPromises()
+    expect(api.spin).toHaveBeenCalledTimes(2)
+    expect(api.settle).toHaveBeenCalledTimes(1)
+    expect(wrapper!.find('[data-testid="slots-reward-choice"]').exists()).toBe(true)
+  })
+
+  it('keeps the choice open with an error when doubling fails, and treats an expired race as auto-collected', async () => {
+    api.settle.mockRejectedValueOnce(new Error('double failed upstream'))
+    await render()
+    await spinAndComplete('Spin')
+    await wrapper!.get('[data-testid="slots-reward-double"]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(480)
+    await flushPromises()
+    expect(wrapper!.find('[data-testid="slots-reward-choice"]').exists()).toBe(true)
+    expect(wrapper!.get('[role="alert"]').text()).toContain('double failed upstream')
+
+    api.settle.mockImplementationOnce(async (id: number) => {
+      const r = state.records.find(r => r.id === id)!
+      r.status = 'expired'; r.awarded = .5; state.pending = null
+      return structuredClone(r)
+    })
+    await wrapper!.get('[data-testid="slots-reward-double"]').trigger('click')
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(480)
+    await flushPromises()
+    expect(wrapper!.find('[data-testid="slots-double-result"]').exists()).toBe(false)
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    expect(appStore.showSuccess).toHaveBeenCalledWith('Collected $0.50')
   })
 
   it('restores a pending reward after reload and automatically collects it on timeout', async () => {

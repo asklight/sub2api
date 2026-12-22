@@ -19,6 +19,8 @@ export default {
   rewardTitle: 'Your reward is ready', rewardTotal: 'Reward to collect', baseReward: 'Round prize', streakReward: 'Streak bonus', principal: 'Stake already returned',
   collect: 'Collect {amount}', double: 'Double to {amount}', doubleRisk: 'Doubling carries risk: failure forfeits this round’s prize and streak bonus, with no additional balance deduction.',
   autoCollect: 'Collects automatically in {seconds}s. Closing this dialog also collects.', settling: 'Settling…', collected: 'Collected {amount}', doubled: 'Double succeeded: {amount}', doubleLost: 'Double failed. This reward was lost; the returned stake is preserved.',
+  doublingTitle: 'Flipping for 2×…', doubleWinTitle: 'Double Succeeded!', doubleLoseTitle: 'Double Lost', balanceAfter: 'Updated balance',
+  principalKept: 'Returned stake {amount} preserved', continuePlay: 'Done', continueBatch: 'Next spin ({count} left)',
   history: 'Last 50 rounds', empty: 'No rounds yet. Try your daily free plays.', time: 'Time', tier: 'Tier', fee: 'Fee', bonus: 'Streak bonus', bombLoss: 'Bomb penalty', credited: 'Reward credited', net: 'Net change', status: 'Status',
   statuses: { pending: 'Pending', settled: 'Settled', collected: 'Collected', doubled: 'Doubled', double_lost: 'Double lost', expired: 'Auto-collected' },
   enable: 'Enable Lucky Slots', save: 'Save rules', saved: 'Slot rules saved', saveFailed: 'Could not save rules', invalidConfig: 'Check amounts, limits, thresholds and probabilities. Each tier must total 100%.',

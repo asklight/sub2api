@@ -19,6 +19,8 @@ export default {
   rewardTitle: '好运已到，如何领取？', rewardTotal: '本次待领取奖励', baseReward: '本局奖金', streakReward: '连胜奖金', principal: '已返还本金',
   collect: '直接领取 {amount}', double: '翻倍至 {amount}', doubleRisk: '挑战翻倍有失败风险；失败后本次奖金及连胜奖金全部归零，不额外扣余额。',
   autoCollect: '{seconds} 秒后自动领取；关闭弹窗也会直接领取。', settling: '结算中…', collected: '已领取 {amount}', doubled: '翻倍成功，获得 {amount}', doubleLost: '翻倍失败，本次奖励归零，本金已保留',
+  doublingTitle: '正在翻倍判定…', doubleWinTitle: '翻倍成功！', doubleLoseTitle: '翻倍失败', balanceAfter: '当前余额',
+  principalKept: '已返还本金 {amount} 保持不变', continuePlay: '知道了', continueBatch: '继续下一局（余 {count} 次）',
   history: '最近 50 局', empty: '还没有抽取记录，试试今日免费机会吧', time: '时间', tier: '档位', fee: '费用', bonus: '连胜奖', bombLoss: '炸弹扣款', credited: '奖励到账', net: '净变动', status: '状态',
   statuses: { pending: '待领取', settled: '已结算', collected: '已领取', doubled: '翻倍成功', double_lost: '翻倍失败', expired: '自动领取' },
   enable: '启用幸运老虎机', save: '保存规则', saved: '老虎机规则已保存', saveFailed: '保存失败', invalidConfig: '请检查金额、次数、门槛和概率；各档概率之和必须为 100%。',

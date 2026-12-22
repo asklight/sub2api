@@ -76,16 +76,18 @@
         </div>
       </template>
     </div>
-    <BaseDialog :show="!!pending" :title="t('slots.rewardTitle')" :show-close-button="!settling" :close-on-escape="!settling" @close="settle('collect')">
-      <div v-if="pending" class="space-y-5">
-        <div class="rounded-xl bg-primary-50 p-6 text-center dark:bg-primary-900/20"><p class="text-sm text-primary-700 dark:text-primary-300">{{ t('slots.rewardTotal') }}</p><p class="mt-2 text-4xl font-semibold tracking-tight tabular-nums text-primary-600 dark:text-primary-400">{{ money(pending.reward + pending.streak_bonus) }}</p></div>
-        <dl class="space-y-3 text-sm tabular-nums"><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.baseReward') }}</dt><dd>{{ money(pending.reward) }}</dd></div><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.streakReward') }}</dt><dd>{{ money(pending.streak_bonus) }}</dd></div><div v-if="pending.principal" class="flex justify-between"><dt class="text-gray-500">{{ t('slots.principal') }}</dt><dd>{{ money(pending.principal) }}</dd></div></dl>
-        <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{{ t('slots.doubleRisk') }}</p>
-        <p class="text-xs text-gray-500">{{ t('slots.autoCollect', { seconds }) }}</p>
-        <p v-if="settleError" role="alert" class="text-sm text-red-600">{{ settleError }}</p>
-      </div>
-      <template #footer><div v-if="pending" class="flex w-full flex-col gap-3 sm:flex-row"><button class="btn btn-secondary flex-1" :disabled="settling" @click="settle('collect')">{{ settling ? t('slots.settling') : t('slots.collect', { amount: money(pending.reward + pending.streak_bonus) }) }}</button><button class="btn btn-primary flex-1" :disabled="settling || seconds <= 0" @click="settle('double')">{{ t('slots.double', { amount: money(2 * (pending.reward + pending.streak_bonus)) }) }}</button></div></template>
-    </BaseDialog>
+    <SlotRewardDialog
+      :pending="pending"
+      :double-result="doubleResult"
+      :doubling="doubling"
+      :settling="settling"
+      :seconds="seconds"
+      :batch-left="batchLeft"
+      :settle-error="settleError"
+      @collect="settle('collect')"
+      @double="settle('double')"
+      @dismiss-result="dismissDoubleResult"
+    />
   </AppLayout>
 </template>
 
@@ -95,9 +97,9 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import BaseDialog from '@/components/common/BaseDialog.vue'
 import SlotMachineCabinet from '@/components/slots/SlotMachineCabinet.vue'
 import SlotSymbolIcon from '@/components/slots/SlotSymbolIcon.vue'
+import SlotRewardDialog, { type SlotDoubleResult } from '@/components/slots/SlotRewardDialog.vue'
 import { SLOT_SYMBOL_IDS, type SlotSymbolId } from '@/components/slots/slotReels'
 import { slotsAPI, type SlotPlayerOutcome, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
 import { useAppStore } from '@/stores/app'
@@ -111,6 +113,10 @@ const status = ref<SlotStatus | null>(null), latest = ref<SlotRound | null>(null
 const selected = ref<SlotTier['id']>('free')
 const loading = ref(false), spinning = ref(false), settling = ref(false)
 const error = ref(''), settleError = ref(''), batchLeft = ref(0)
+// Double flow: `doubling` drives the in-dialog flip; `doubleResult` keeps the outcome on screen until dismissed.
+const doubling = ref(false), doubleResult = ref<SlotDoubleResult | null>(null)
+const DOUBLE_FLIP_MS = 480
+let flipTimer: ReturnType<typeof setTimeout> | undefined
 const clock = ref(Date.now()), offset = ref(0)
 type SavedSpin = { tier: SlotTier['id']; key: string }
 const unresolved = ref<SavedSpin | null>(null)
@@ -135,8 +141,8 @@ const maxLoss = computed(() => {
 })
 const pending = computed(() => status.value?.pending ?? null)
 const seconds = computed(() => pending.value ? Math.max(0, Math.ceil((Date.parse(pending.value.expires_at) - clock.value - offset.value) / 1000)) : 0)
-const locked = computed(() => spinning.value || settling.value || !!pending.value || batchLeft.value > 0 || !!unresolved.value)
-const canPlay = computed(() => !loading.value && !spinning.value && !settling.value && !pending.value && !batchLeft.value && (unresolved.value || (status.value?.enabled && current.value && current.value.remaining > 0 && status.value.balance >= current.value.cost)))
+const locked = computed(() => spinning.value || settling.value || doubling.value || !!doubleResult.value || !!pending.value || batchLeft.value > 0 || !!unresolved.value)
+const canPlay = computed(() => !loading.value && !spinning.value && !settling.value && !doubling.value && !doubleResult.value && !pending.value && !batchLeft.value && (unresolved.value || (status.value?.enabled && current.value && current.value.remaining > 0 && status.value.balance >= current.value.cost)))
 const money = (v: number) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(v)
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`
 const percent = (v: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(v)
@@ -204,22 +210,53 @@ async function nextRound() {
   } finally { spinning.value = false }
   if (active && refreshed && !pending.value && !unresolved.value && batchLeft.value > 0) await nextRound()
 }
+function prefersReducedMotion() {
+  try { return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) } catch { return false }
+}
+// A short, fixed beat so the flip reads clearly even when the server answers instantly.
+function flipBeat() {
+  const ms = prefersReducedMotion() ? 0 : DOUBLE_FLIP_MS
+  if (!ms) return Promise.resolve()
+  return new Promise<void>(resolve => { flipTimer = setTimeout(() => { flipTimer = undefined; resolve() }, ms) })
+}
 async function settle(action: 'collect' | 'double', continueBatch = true) {
-  if (!pending.value || settling.value) return false
+  if (!pending.value || settling.value || doubling.value) return false
+  const round = pending.value
+  const originalTotal = round.reward + round.streak_bonus
   settling.value = true; settleError.value = ''
+  if (action === 'double') { doubling.value = true; slotAudio.unlock(); slotAudio.playSpinStart() }
   let refreshed = true
   try {
-    const r = await slotsAPI.settle(pending.value.id, action)
+    const [r] = await Promise.all([slotsAPI.settle(round.id, action), action === 'double' ? flipBeat() : Promise.resolve()])
+    if (!active) return false
     latest.value = r
+    if (r.status === 'doubled' || r.status === 'double_lost') {
+      // Show the result inside the dialog before the pending reward disappears, so the modal never flickers closed.
+      doubleResult.value = { round: r, originalTotal }
+      if (r.status === 'doubled') { slotAudio.playWin('large'); app.showSuccess(t('slots.doubled', { amount: money(r.awarded) })) }
+      else { slotAudio.playNearMiss(); app.showWarning(t('slots.doubleLost')) }
+    } else {
+      // Collected, or the server auto-collected an expired reward: no fake double result.
+      app.showSuccess(t('slots.collected', { amount: money(r.awarded) }))
+    }
+    doubling.value = false
     if (status.value) { status.value.pending = null; status.value.balance = r.balance_after }
-    app.showSuccess(r.status === 'double_lost' ? t('slots.doubleLost') : t(r.status === 'doubled' ? 'slots.doubled' : 'slots.collected', { amount: money(r.awarded) }))
     refreshed = await load()
     if (refreshed) await refreshBalance()
     else batchLeft.value = 0
-  } catch (e) { settleError.value = extractApiErrorMessage(e, t('slots.actionFailed')); batchLeft.value = 0; return false }
-  finally { settling.value = false }
-  if (continueBatch && active && refreshed && batchLeft.value > 0) await nextRound()
+  } catch (e) {
+    settleError.value = extractApiErrorMessage(e, t('slots.actionFailed')); batchLeft.value = 0
+    return false
+  } finally { settling.value = false; doubling.value = false }
+  // While a double result is on screen the batch waits for dismissDoubleResult().
+  if (continueBatch && active && refreshed && !doubleResult.value && !pending.value && batchLeft.value > 0) await nextRound()
   return true
+}
+function dismissDoubleResult() {
+  if (!doubleResult.value) return
+  doubleResult.value = null
+  // If the post-settle refresh is still running, settle() resumes the batch when it finishes.
+  if (!settling.value && active && batchLeft.value > 0 && !pending.value) void nextRound()
 }
 function focus() { if (!spinning.value && !settling.value) void load() }
 onMounted(async () => {
@@ -228,6 +265,12 @@ onMounted(async () => {
   timer = setInterval(() => { clock.value = Date.now(); if (pending.value && seconds.value <= 0 && !settling.value && !settleError.value) void settle('collect') }, 1000)
   window.addEventListener('focus', focus)
 })
-onBeforeRouteLeave(async () => { batchLeft.value = 0; if (spinning.value || settling.value) return false; if (pending.value) return await settle('collect', false); return true })
-onUnmounted(() => { active = false; clearInterval(timer); window.removeEventListener('focus', focus) })
+onBeforeRouteLeave(async () => {
+  batchLeft.value = 0
+  if (spinning.value || settling.value || doubling.value) return false
+  if (doubleResult.value) { doubleResult.value = null; return true }
+  if (pending.value) return await settle('collect', false)
+  return true
+})
+onUnmounted(() => { active = false; clearInterval(timer); if (flipTimer) clearTimeout(flipTimer); window.removeEventListener('focus', focus) })
 </script>
