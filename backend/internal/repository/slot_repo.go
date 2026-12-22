@@ -276,20 +276,25 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 	if e = tx.QueryRowContext(ctx, `SELECT balance FROM users WHERE id=$1`, uid).Scan(&s.Balance); e != nil {
 		return nil, e
 	}
-	if c.HighBalanceEnabled {
-		s.HighBalanceThreshold = c.HighBalanceThreshold
-	}
 	for _, t := range c.Tiers {
 		effective := c.ResolveSlotTier(t, s.Balance)
+		outcomes := make([]service.SlotPlayerOutcome, len(effective.Tier.Outcomes))
+		for i, o := range effective.Tier.Outcomes {
+			outcomes[i] = service.SlotPlayerOutcome{
+				ID:     o.ID,
+				Kind:   o.Kind,
+				Reward: o.Reward,
+			}
+		}
 		v := service.SlotTierStatus{
-			SlotTier:            effective.Tier,
-			BaseBombProbability: t.BombProbability(),
-			BaseBombRate:        t.BombRate,
-			Remaining:           t.DailyLimit,
-			BalanceRule:         effective.BalanceRule,
-			RewardMultiplier:    effective.RewardMultiplier,
-			RulesKey:            effective.RulesKey,
-			BalanceRules:        effective.BalanceRules,
+			ID:            effective.Tier.ID,
+			Cost:          effective.Tier.Cost,
+			DailyLimit:    effective.Tier.DailyLimit,
+			BombRate:      effective.Tier.BombRate,
+			FirstReward:   effective.Tier.FirstReward,
+			StreakBonuses: effective.Tier.StreakBonuses,
+			Outcomes:      outcomes,
+			Remaining:     t.DailyLimit,
 		}
 		var date string
 		var plays int
@@ -303,9 +308,6 @@ func (r *slotRepository) Status(ctx context.Context, uid int64, now time.Time) (
 			v.BombUsed = 0
 		}
 		v.MaxBomb = service.SlotMaxBomb(effective.Tier, s.Balance)
-		if effective.Tier.BombProbability() == 0 {
-			v.MaxBomb = 0
-		}
 		s.Tiers = append(s.Tiers, v)
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(-cost+principal-bomb+awarded),0) FROM user_slot_rounds WHERE user_id=$1 AND play_date=$2::date`, uid, s.Today).Scan(&s.TodayNet); e != nil {

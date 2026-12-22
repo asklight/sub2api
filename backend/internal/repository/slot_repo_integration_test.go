@@ -61,7 +61,7 @@ func TestSlotBalanceRuleStatusAndSpin(t *testing.T) {
 	if err != nil || c.HighBalanceEnabled || c.HighBalanceThreshold != 200 {
 		t.Fatalf("legacy settings: %+v %v", c, err)
 	}
-	base, high := 100, 750
+	high := 750
 	c.HighBalanceEnabled = true
 	c.HighBalanceThreshold = 9.99
 	c.Tiers[1].HighBalanceBombProbability = &high
@@ -69,16 +69,16 @@ func TestSlotBalanceRuleStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := repo.Status(ctx, 1, now)
-	if err != nil || s.HighBalanceThreshold != 9.99 || s.Tiers[1].BaseBombProbability != base || s.Tiers[1].BaseBombRate != .03 || s.Tiers[1].BombProbability() != high || s.Tiers[2].BombProbability() != base {
-		t.Fatalf("unexpected odds: %+v %v", s, err)
+	if err != nil || s.Tiers[1].BombRate != .03 || len(s.Tiers[1].Outcomes) != len(c.Tiers[1].Outcomes) || s.Tiers[1].MaxBomb != .15 {
+		t.Fatalf("unexpected status: %+v %v", s, err)
 	}
-	req := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedBombProbability: &base}
+	var req service.SlotSpinRequest
+	probeJSON := fmt.Sprintf(`{"tier":"normal","request_id":%q,"expected_bomb_probability":100,"expected_rules_key":"probed"}`, uuid.NewString())
+	if err = json.Unmarshal([]byte(probeJSON), &req); err != nil {
+		t.Fatal(err)
+	}
 	noDraw := func(int) (int, error) { t.Fatal("unexpected draw"); return 0, nil }
-	if _, err = repo.Spin(ctx, 1, req, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("stale pool accepted: %v", err)
-	}
 	slotCheckBalance(t, db, 1, 10)
-	req.ExpectedBombProbability = &high
 	v, err := repo.Spin(ctx, 1, req, now, slotFixed(9300))
 	if err != nil || v.Outcome != "bomb" || v.Bomb != .15 {
 		t.Fatalf("pre-fee pool or post-fee penalty: %+v %v", v, err)
@@ -89,9 +89,14 @@ func TestSlotBalanceRuleStatusAndSpin(t *testing.T) {
 	}
 	slotCheckBalance(t, db, 1, 4.85)
 	s, err = repo.Status(ctx, 1, now)
-	if err != nil || s.Tiers[1].BombProbability() != base || s.Tiers[1].Remaining != 4 {
-		t.Fatalf("odds after crossing below threshold: %+v %v", s, err)
+	if err != nil || s.Tiers[1].Remaining != 4 || s.Tiers[1].MaxBomb != 0 {
+		t.Fatalf("status after crossing below threshold and cost: %+v %v", s, err)
 	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoForbiddenSlotStatusKeys(t, raw)
 }
 
 func TestSlotConcurrentSpinAndSettlementAreIdempotent(t *testing.T) {
@@ -328,6 +333,47 @@ func TestSlotStatusExpiresAbandonedRewardsAndStatsMatchLedger(t *testing.T) {
 	slotCheckBalance(t, db, 1, 20.5)
 }
 
+func assertNoForbiddenSlotStatusKeys(t *testing.T, data []byte) {
+	t.Helper()
+	forbidden := map[string]bool{
+		"probability":                    true,
+		"base_bomb_probability":          true,
+		"base_bomb_rate":                 true,
+		"balance_rule":                   true,
+		"balance_rules":                  true,
+		"reward_multiplier":              true,
+		"rules_key":                      true,
+		"high_balance_threshold":         true,
+		"low_balance_bomb_probability":   true,
+		"high_balance_bomb_probability":  true,
+		"super_balance_bomb_probability": true,
+		"low_balance_bomb_rate":          true,
+		"high_balance_bomb_rate":         true,
+		"super_balance_bomb_rate":        true,
+	}
+	var walk func(any)
+	walk = func(node any) {
+		switch typed := node.(type) {
+		case map[string]any:
+			for k, v := range typed {
+				if forbidden[k] {
+					t.Fatalf("unexpected secret key %q in status JSON: %s", k, string(data))
+				}
+				walk(v)
+			}
+		case []any:
+			for _, item := range typed {
+				walk(item)
+			}
+		}
+	}
+	var parsed any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal status JSON: %v", err)
+	}
+	walk(parsed)
+}
+
 func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	db := slotTestDB(t)
 	repo := NewSlotRepository(db)
@@ -378,16 +424,17 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		balance float64
-		rule    string
-		mult    float64
+		balance     float64
+		bombRate    float64
+		smallReward float64
+		firstReward float64
 	}{
-		{49.99, service.SlotBalanceRuleLow, 1.2},
-		{50, service.SlotBalanceRuleBase, 1},
-		{200, service.SlotBalanceRuleBase, 1},
-		{200.01, service.SlotBalanceRuleHigh, 1},
-		{500, service.SlotBalanceRuleHigh, 1},
-		{500.01, service.SlotBalanceRuleSuper, 1},
+		{49.99, .1, 6, .6},
+		{50, .03, 5, .5},
+		{200, .03, 5, .5},
+		{200.01, .2, 5, .5},
+		{500, .2, 5, .5},
+		{500.01, .2, 5, .5},
 	} {
 		if _, err = db.Exec(`UPDATE users SET balance=$1 WHERE id=3`, tc.balance); err != nil {
 			t.Fatal(err)
@@ -397,21 +444,14 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 			t.Fatal(err)
 		}
 		tier := s.Tiers[1]
-		if tier.BalanceRule != tc.rule || tier.RewardMultiplier != tc.mult || tier.RulesKey == "" || len(tier.BalanceRules) != 3 {
-			t.Fatalf("status at %v: %+v", tc.balance, tier)
+		if tier.BombRate != tc.bombRate || tier.Outcomes[2].Reward != tc.smallReward || s.Tiers[0].FirstReward != tc.firstReward || len(tier.Outcomes) != 7 {
+			t.Fatalf("status at %v: %+v", tc.balance, s)
 		}
-		if tier.BalanceRules[0].ID != "low" || tier.BalanceRules[1].ID != "high" || tier.BalanceRules[2].ID != "super" {
-			t.Fatalf("balance rules order: %+v", tier.BalanceRules)
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if tier.BalanceRules[0].BombProbability != 50 || tier.BalanceRules[0].BombRate != .1 || tier.BalanceRules[0].RewardMultiplier != 1.2 {
-			t.Fatalf("low effective rule: %+v", tier.BalanceRules[0])
-		}
-		if tier.BalanceRules[1].BombProbability != 100 || tier.BalanceRules[1].BombRate != .2 {
-			t.Fatalf("high effective rule did not inherit base probability: %+v", tier.BalanceRules[1])
-		}
-		if tier.BalanceRules[2].BombProbability != 100 || tier.BalanceRules[2].BombRate != .2 {
-			t.Fatalf("super effective rule did not inherit high rate: %+v", tier.BalanceRules[2])
-		}
+		assertNoForbiddenSlotStatusKeys(t, raw)
 	}
 
 	if _, err = db.Exec(`UPDATE users SET balance=40 WHERE id=3`); err != nil {
@@ -422,17 +462,15 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 		t.Fatal(err)
 	}
 	normalStatus := s.Tiers[1]
-	if normalStatus.BombProbability() != 50 || normalStatus.BaseBombRate != .03 || normalStatus.Outcomes[2].Reward != 6 || normalStatus.MaxBomb != 3.5 || normalStatus.BalanceRules[0].BombProbability != 50 || normalStatus.BalanceRules[0].BombRate != .1 {
+	if normalStatus.BombRate != .1 || normalStatus.Outcomes[2].Reward != 6 || normalStatus.MaxBomb != 3.5 {
 		t.Fatalf("low status effective fields: %+v", normalStatus)
 	}
-	noDraw := func(int) (int, error) { t.Fatal("rejected request drew randomness"); return 0, nil }
-	req := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedBombProbability: new(int)}
-	*req.ExpectedBombProbability = normalStatus.BombProbability()
-	if _, err = repo.Spin(ctx, 3, req, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("new low rule accepted without key: %v", err)
+	noDraw := func(int) (int, error) { t.Fatal("retried request drew randomness"); return 0, nil }
+	var req service.SlotSpinRequest
+	probePayload := fmt.Sprintf(`{"tier":"normal","request_id":%q,"expected_bomb_probability":9999,"expected_rules_key":"probed"}`, uuid.NewString())
+	if err = json.Unmarshal([]byte(probePayload), &req); err != nil {
+		t.Fatal(err)
 	}
-	slotCheckBalance(t, db, 3, 40)
-	req.ExpectedRulesKey = normalStatus.RulesKey
 	beforeID, err := repo.Spin(ctx, 3, req, now, slotFixed(8150))
 	if err != nil || beforeID.Outcome != "small" || beforeID.Reward != 6 || beforeID.Bomb != 0 {
 		t.Fatalf("low spin: %+v %v", beforeID, err)
@@ -440,7 +478,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	slotCheckBalance(t, db, 3, 40)
 	updated, err := repo.Spin(ctx, 3, req, now, noDraw)
 	if err != nil || updated.ID != beforeID.ID {
-		t.Fatalf("idempotent retry after low rule changed: %+v %v", updated, err)
+		t.Fatalf("idempotent retry after low rule spin: %+v %v", updated, err)
 	}
 	slotCheckBalance(t, db, 3, 40)
 	if _, err = repo.Settle(ctx, 3, beforeID.ID, "collect", now, slotFixed(0)); err != nil {
@@ -455,17 +493,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if _, err = db.Exec(`UPDATE users SET balance=40 WHERE id=3`); err != nil {
 		t.Fatal(err)
 	}
-	stale := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedRulesKey: normalStatus.RulesKey, ExpectedBombProbability: req.ExpectedBombProbability}
-	if _, err = repo.Spin(ctx, 3, stale, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("old key accepted after reward multiplier change: %v", err)
-	}
-	slotCheckBalance(t, db, 3, 40)
-	s, err = repo.Status(ctx, 3, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req = service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedRulesKey: s.Tiers[1].RulesKey, ExpectedBombProbability: req.ExpectedBombProbability}
-	spin, err := repo.Spin(ctx, 3, req, now, slotFixed(8150))
+	spin, err := repo.Spin(ctx, 3, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}, now, slotFixed(8150))
 	if err != nil || spin.Reward != 6.25 {
 		t.Fatalf("multiplied win: %+v %v", spin, err)
 	}
@@ -491,7 +519,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Tiers[1].BalanceRule != "high" || s.Tiers[1].BombProbability() != 1600 || s.Tiers[1].BombRate != .2 || len(s.Tiers[1].BalanceRules) != 2 {
+	if s.Tiers[1].BombRate != .2 || s.Tiers[1].MaxBomb != 59 {
 		t.Fatalf("high status: %+v", s.Tiers[1])
 	}
 	if _, err = db.Exec(`UPDATE users SET balance=600 WHERE id=3`); err != nil {
@@ -501,7 +529,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Tiers[1].BalanceRule != "super" || s.Tiers[1].BombProbability() != 1600 || s.Tiers[1].BombRate != .2 || s.Tiers[1].BalanceRules[1].BombProbability != 1600 || s.Tiers[1].BalanceRules[1].BombRate != .2 {
+	if s.Tiers[1].BombRate != .2 || s.Tiers[1].MaxBomb != 119 {
 		t.Fatalf("super per-field inheritance from high: %+v", s.Tiers[1])
 	}
 
@@ -516,7 +544,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Tiers[1].BalanceRule != "super" || s.Tiers[1].BombProbability() != 100 || s.Tiers[1].BombRate != .03 || len(s.Tiers[1].BalanceRules) != 1 {
+	if s.Tiers[1].BombRate != .03 || math.Abs(s.Tiers[1].MaxBomb-17.85) > 1e-7 {
 		t.Fatalf("super fallback when high disabled: %+v", s.Tiers[1])
 	}
 
@@ -535,11 +563,12 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Tiers[2].BalanceRule != "super" || s.Tiers[2].BombProbability() != 0 || s.Tiers[2].BombRate != .4 || s.Tiers[2].BaseBombRate != .05 || s.Tiers[2].MaxBomb != 0 || s.Tiers[2].FirstReward != 0 {
-		t.Fatalf("zero current bomb probability must report zero max_bomb without changing first-spin fields: %+v", s.Tiers[2])
+	// MaxBomb must depend purely on SlotMaxBomb(effective.Tier, balance) even when BombProbability == 0.
+	if s.Tiers[2].BombRate != .4 || s.Tiers[2].MaxBomb != 232 || s.Tiers[2].FirstReward != 0 || len(s.Tiers[2].Outcomes) != 7 {
+		t.Fatalf("zero current bomb probability must still keep all outcomes and compute max_bomb from bomb_rate: %+v", s.Tiers[2])
 	}
-	if s.Tiers[0].FirstReward != .5 || s.Tiers[0].BombProbability() != 300 {
-		t.Fatalf("zero-probability status changed regular first-spin fields: %+v", s.Tiers[0])
+	if s.Tiers[0].FirstReward != .5 || len(s.Tiers[0].Outcomes) != 6 {
+		t.Fatalf("zero-probability status changed free tier fields: %+v", s.Tiers[0])
 	}
 
 	disabledCfg := service.DefaultSlotConfig()
@@ -570,7 +599,7 @@ func TestSlotThreeBalanceRulesConfigStatusAndSpin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Tiers[2].BalanceRule != "super" || s.Tiers[2].BombProbability() != disabledCfg.Tiers[2].BombProbability() || s.Tiers[2].BombRate != disabledCfg.Tiers[2].BombRate || s.Tiers[2].BaseBombRate != disabledCfg.Tiers[2].BombRate {
+	if s.Tiers[2].BombRate != disabledCfg.Tiers[2].BombRate || s.Tiers[2].MaxBomb != service.SlotMaxBomb(disabledCfg.Tiers[2], 600) {
 		t.Fatalf("super rule without enabled high must fall back to base: %+v", s.Tiers[2])
 	}
 }
@@ -606,21 +635,14 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 	free, normal := s.Tiers[0], s.Tiers[1]
-	if free.BalanceRule != "low" || free.BombProbability() != 0 || free.BombRate != 0 || free.BaseBombRate != .02 || free.FirstReward != .63 || free.MaxBomb != 0 || free.BalanceRules[0].BombProbability != 0 || free.BalanceRules[0].BombRate != 0 {
+	if free.BombRate != 0 || free.FirstReward != .63 || free.MaxBomb != 0 || len(free.Outcomes) != len(c.Tiers[0].Outcomes) {
 		t.Fatalf("zero low free rule: %+v", free)
 	}
-	total := 0
-	for i, outcome := range normal.Outcomes {
-		total += outcome.Probability
-		if i != 0 && i != len(normal.Outcomes)-1 && outcome.Probability != c.Tiers[1].Outcomes[i].Probability {
-			t.Fatalf("low rule changed non-miss/bomb probability for %s", outcome.ID)
-		}
-	}
-	if total != 10000 || normal.Outcomes[0].Probability != 0 || normal.BombProbability() != 4800 || normal.Outcomes[2].Reward != 6.25 || normal.BombRate != .25 || normal.MaxBomb != 8.75 || normal.BalanceRules[0].BombProbability != 4800 || normal.BalanceRules[0].BombRate != .25 {
+	if len(normal.Outcomes) != 7 || normal.Outcomes[2].Reward != 6.25 || normal.BombRate != .25 || normal.MaxBomb != 8.75 {
 		t.Fatalf("maximum low pool or post-fee max bomb: %+v", normal)
 	}
 
-	freeSpin, err := repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString(), ExpectedRulesKey: free.RulesKey}, now, slotFixed(5999))
+	freeSpin, err := repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "free", RequestID: uuid.NewString()}, now, slotFixed(5999))
 	if err != nil || freeSpin.Outcome != "guaranteed" || freeSpin.Reward != .63 || freeSpin.Bomb != 0 || freeSpin.Principal != 0 || freeSpin.StreakBonus != 0 {
 		t.Fatalf("low first guarantee: %+v %v", freeSpin, err)
 	}
@@ -632,7 +654,7 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	normalReq := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedRulesKey: normal.RulesKey}
+	normalReq := service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString()}
 	bomb, err := repo.Spin(ctx, 4, normalReq, now, slotFixed(8000))
 	if err != nil || bomb.Outcome != "bomb" || bomb.Principal != 0 || bomb.Reward != 0 || bomb.Bomb != 8.75 || bomb.BalanceAfter != 26.25 {
 		t.Fatalf("low post-fee bomb: %+v %v", bomb, err)
@@ -645,19 +667,15 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 	if err = repo.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	noDraw := func(int) (int, error) { t.Fatal("rejected or retried request drew randomness"); return 0, nil }
+	noDraw := func(int) (int, error) { t.Fatal("retried request drew randomness"); return 0, nil }
 	retry, err := repo.Spin(ctx, 4, normalReq, now, noDraw)
 	if err != nil || retry.ID != bomb.ID {
 		t.Fatalf("bomb retry after rule change: %+v %v", retry, err)
 	}
 	slotCheckBalance(t, db, 4, 26.25)
-	if _, err = repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "normal", RequestID: uuid.NewString(), ExpectedRulesKey: normal.RulesKey}, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("old rules key accepted after rate or reward change: %v", err)
-	}
-	slotCheckBalance(t, db, 4, 26.25)
 	s, err = repo.Status(ctx, 4, now)
 	if err != nil || s.Tiers[1].Remaining != 4 {
-		t.Fatalf("rejected request changed play count: %+v %v", s, err)
+		t.Fatalf("unexpected play count: %+v %v", s, err)
 	}
 
 	if _, err = db.Exec(`UPDATE users SET balance=300 WHERE id=4`); err != nil {
@@ -675,10 +693,13 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 	premium := s.Tiers[2]
-	if premium.BalanceRule != "high" || premium.BombProbability() != highProbability || premium.BombRate != .05 || premium.BaseBombRate != .05 || premium.MaxBomb != 14 || len(premium.BalanceRules) != 2 {
+	if premium.BombRate != .05 || premium.MaxBomb != 14 || len(premium.Outcomes) != 7 {
 		t.Fatalf("high probability-only status: %+v", premium)
 	}
-	legacyHigh := service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString(), ExpectedBombProbability: &highProbability}
+	var legacyHigh service.SlotSpinRequest
+	if err = json.Unmarshal([]byte(fmt.Sprintf(`{"tier":"premium","request_id":%q,"expected_bomb_probability":100}`, uuid.NewString())), &legacyHigh); err != nil {
+		t.Fatal(err)
+	}
 	legacySpin, err := repo.Spin(ctx, 4, legacyHigh, now, slotFixed(5000))
 	if err != nil || legacySpin.Outcome != "refund" {
 		t.Fatalf("legacy high probability request: %+v %v", legacySpin, err)
@@ -692,24 +713,17 @@ func TestSlotLowBombFirstGuaranteeHighRateAndIdempotency(t *testing.T) {
 	if err = repo.SaveConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString(), ExpectedBombProbability: &highProbability}, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("changed high rate accepted without rules key: %v", err)
-	}
-	if _, err = repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString(), ExpectedRulesKey: premium.RulesKey}, now, noDraw); err != service.ErrSlotOddsChanged {
-		t.Fatalf("old high rules key accepted after rate-only change: %v", err)
-	}
-	slotCheckBalance(t, db, 4, 300)
 	s, err = repo.Status(ctx, 4, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	premium = s.Tiers[2]
-	if premium.BombRate != .5 || premium.BaseBombRate != .05 || premium.MaxBomb != 140 || premium.BalanceRules[1].BombRate != .5 {
+	if premium.BombRate != .5 || premium.MaxBomb != 140 {
 		t.Fatalf("high effective rate and max bomb: %+v", premium)
 	}
-	freshHigh := service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString(), ExpectedRulesKey: premium.RulesKey, ExpectedBombProbability: &highProbability}
-	if _, err = repo.Spin(ctx, 4, freshHigh, now, slotFixed(5000)); err != nil {
-		t.Fatalf("fresh high rules key rejected: %v", err)
+	highBomb, err := repo.Spin(ctx, 4, service.SlotSpinRequest{Tier: "premium", RequestID: uuid.NewString()}, now, slotFixed(9000))
+	if err != nil || highBomb.Outcome != "bomb" || highBomb.Bomb != 140 {
+		t.Fatalf("high bomb probability and rate not applied on spin: %+v %v", highBomb, err)
 	}
-	slotCheckBalance(t, db, 4, 300)
+	slotCheckBalance(t, db, 4, 140)
 }

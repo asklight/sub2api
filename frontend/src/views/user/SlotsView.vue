@@ -32,19 +32,6 @@
                 <span class="rounded-full bg-primary-50 px-3 py-1.5 font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.streak', { count: current.streak }) }}</span>
                 <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.maxLoss', { amount: money(maxLoss) }) }}</span>
               </div>
-              <div class="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-900/20 dark:text-amber-200" aria-live="polite">
-                <strong>{{ t('slots.currentRuleSummary', { rule: t(firstFree ? 'slots.guaranteed' : ruleLabelKey(currentRule)), prob: effectiveBombProbability, rate: effectiveBombRate, multiplier: effectiveMultiplier }) }}</strong>
-                <details v-if="balanceRules.length || baseRuleLine" class="mt-1">
-                  <summary class="cursor-pointer font-medium">{{ t(firstFree ? 'slots.standardRuleDetails' : 'slots.currentRuleDetails') }}</summary>
-                  <ul v-if="balanceRules.length" class="mt-1.5 space-y-1">
-                    <li v-for="rule in balanceRules" :key="rule.id">{{ balanceRuleText(rule) }}</li>
-                    <li v-if="lowRule">{{ t('slots.lowMultiplierRule', { multiplier: percent(lowRule.reward_multiplier) }) }}</li>
-                  </ul>
-                  <p v-else class="mt-1.5">{{ t('slots.noBalanceRules') }}</p>
-                  <p v-if="baseRuleLine" class="mt-1.5">{{ baseRuleLine }}</p>
-                </details>
-                <p v-else class="mt-1">{{ t('slots.noBalanceRules') }}</p>
-              </div>
               <p v-if="!status.enabled" class="mb-4 text-sm text-gray-500">{{ t('slots.disabled') }}</p>
               <p v-if="unresolved" class="mb-4 text-sm text-amber-600 dark:text-amber-400">{{ t('slots.uncertain') }}</p>
               <div class="flex flex-wrap gap-3">
@@ -59,7 +46,6 @@
             <div class="space-y-4 text-sm leading-relaxed text-gray-500 dark:text-dark-400">
               <p v-if="current.first_reward" class="rounded-lg bg-primary-50 p-3 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.firstRule', { amount: money(current.first_reward) }) }}</p>
               <p>{{ t('slots.bombRule', { rate: percent(current.bomb_rate * 100), used: money(current.bomb_used) }) }}</p>
-              <p v-if="balanceRules.length">{{ t('slots.actualRuleLabel', { rule: t(ruleLabelKey(currentRule)) }) }}</p>
               <div class="space-y-2"><p v-for="(bonus, i) in current.streak_bonuses" :key="i" class="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-gray-700 dark:border-dark-700 dark:text-dark-200"><span class="text-primary-500">✦</span>{{ t('slots.streakBonus', { count: [3, 5, 7][i], amount: money(bonus) }) }}</p></div>
               <p>{{ t('slots.streakRule') }}</p><p>{{ t('slots.doubleRule') }}</p>
               <p class="border-t border-gray-100 pt-4 text-xs dark:border-dark-700">{{ t('slots.resetRule') }}</p>
@@ -70,11 +56,11 @@
           <h2 class="mb-4 font-semibold text-gray-900 dark:text-white">{{ t('slots.prizePool') }} · {{ t(`slots.${current.id}`) }}</h2>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div v-for="outcome in displayedOutcomes" :key="outcome.id" class="rounded-xl border border-gray-100 p-4 dark:border-dark-700">
-              <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t(`slots.${outcome.id}`) }}</span><span class="text-xs text-gray-400">{{ percent(outcome.probability / 100) }}%</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t(`slots.${outcome.id}`) }}</span></div>
               <p class="mt-2 text-sm" :class="outcome.kind === 'bomb' ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : money(outcome.reward) }}</p>
             </div>
           </div>
-          <p class="mt-4 text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.poolHint') }} {{ t('slots.prizePoolActualHint') }}</p>
+          <p class="mt-4 text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.poolHint') }}</p>
         </div>
         <div class="card overflow-hidden">
           <div class="flex items-center justify-between p-5 sm:p-6"><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('slots.history') }}</h2><button class="btn btn-secondary btn-sm" :disabled="loading || locked" @click="load">{{ t('slots.refresh') }}</button></div>
@@ -106,10 +92,10 @@ import { useI18n } from 'vue-i18n'
 import { isAxiosError } from 'axios'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
-import { slotsAPI, type SlotBalanceRule, type SlotBalanceRuleId, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
+import { slotsAPI, type SlotPlayerOutcome, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
-import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
+import { extractApiErrorMessage } from '@/utils/apiError'
 
 const { t, locale } = useI18n(), app = useAppStore(), auth = useAuthStore()
 const status = ref<SlotStatus | null>(null), latest = ref<SlotRound | null>(null)
@@ -117,113 +103,26 @@ const selected = ref<SlotTier['id']>('free')
 const loading = ref(false), spinning = ref(false), settling = ref(false)
 const error = ref(''), settleError = ref(''), batchLeft = ref(0)
 const clock = ref(Date.now()), offset = ref(0)
-type SavedSpin = { tier: SlotTier['id']; key: string; bomb?: number; rulesKey?: string }
+type SavedSpin = { tier: SlotTier['id']; key: string }
 const unresolved = ref<SavedSpin | null>(null)
-let batchBomb = 0
-let batchRulesKey = ''
 const storageKey = () => `slots-round-${auth.user?.id ?? 'current'}`
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 const current = computed(() => status.value?.tiers.find(tier => tier.id === selected.value))
 const firstFree = computed(() => current.value?.id === 'free' && current.value.remaining === current.value.daily_limit)
-const poolBomb = computed(() => current.value?.outcomes.find(o => o.kind === 'bomb')?.probability ?? 0)
-const balanceRules = computed<SlotBalanceRule[]>(() => {
-  const tier = current.value
-  const value = status.value
-  if (!tier || !value) return []
-  if (Array.isArray(tier.balance_rules)) return tier.balance_rules
-  const baseRate = typeof tier.base_bomb_rate === 'number' && Number.isFinite(tier.base_bomb_rate)
-    && tier.base_bomb_rate >= 0 && tier.base_bomb_rate <= 1
-    ? tier.base_bomb_rate
-    : tier.bomb_rate
-  const highProbability = tier.high_balance_bomb_probability
-  const highRate = tier.high_balance_bomb_rate
-  const rules: SlotBalanceRule[] = []
-  if (value.high_balance_threshold && highProbability != null) rules.push({
-    id: 'high', threshold: value.high_balance_threshold,
-    bomb_probability: highProbability, bomb_rate: highRate ?? baseRate, reward_multiplier: 1
-  })
-  return rules
-})
-const lowRule = computed(() => balanceRules.value.find(rule => rule.id === 'low'))
-const currentRule = computed<SlotBalanceRuleId>(() => {
-  const tier = current.value
-  const value = status.value
-  if (!tier) return 'base'
-  if (tier.balance_rule) return tier.balance_rule
-  if (!value) return 'base'
-  const rules = balanceRules.value
-  const superRule = rules.find(rule => rule.id === 'super')
-  if (superRule && value.balance > superRule.threshold) return 'super'
-  const highRule = rules.find(rule => rule.id === 'high')
-  if (highRule && value.balance > highRule.threshold) return 'high'
-  const lowRule = rules.find(rule => rule.id === 'low')
-  if (lowRule && value.balance < lowRule.threshold) return 'low'
-  return 'base'
-})
-const ruleLabelKeys: Record<SlotBalanceRuleId, string> = {
-  base: 'slots.ruleBase', low: 'slots.ruleLow', high: 'slots.ruleHigh', super: 'slots.ruleSuper'
-}
-const ruleLabelKey = (rule: SlotBalanceRuleId | undefined) => ruleLabelKeys[rule ?? 'base']
-const effectiveRulesKey = computed(() => {
-  const tier = current.value
-  if (!tier) return ''
-  if (tier.rules_key) return tier.rules_key
-  return JSON.stringify({
-    rule: currentRule.value,
-    outcomes: tier.outcomes.map(outcome => [outcome.id, outcome.probability, outcome.reward]),
-    bomb_rate: tier.bomb_rate,
-    first_reward: tier.first_reward,
-    multiplier: tier.reward_multiplier ?? 1,
-    rules: balanceRules.value
-  })
-})
-const displayedOutcomes = computed(() => {
+const displayedOutcomes = computed<SlotPlayerOutcome[]>(() => {
   const tier = current.value
   if (!tier) return []
   if (!firstFree.value) return tier.outcomes
-  const guaranteed = tier.outcomes.filter(outcome => outcome.kind === 'miss' || outcome.kind === 'bomb')
-    .reduce((sum, outcome) => sum + outcome.probability, 0)
-  if (guaranteed <= 0) return tier.outcomes
   return [
-    { id: 'guaranteed', kind: 'win', probability: guaranteed, reward: tier.first_reward },
+    { id: 'guaranteed', kind: 'win', reward: tier.first_reward },
     ...tier.outcomes.filter(outcome => outcome.kind !== 'miss' && outcome.kind !== 'bomb')
   ]
 })
-function balanceRuleText(rule: SlotBalanceRule) {
-  const range = rule.id === 'low'
-    ? t('slots.rangeLess', { amount: money(rule.threshold) })
-    : rule.id === 'high' && superRule.value
-    ? t('slots.rangeBetween', { min: money(rule.threshold), max: money(superRule.value.threshold) })
-    : t('slots.rangeGreater', { amount: money(rule.threshold) })
-  return t('slots.balanceRuleLine', {
-    range,
-    prob: percent(rule.bomb_probability / 100),
-    rate: percent(rule.bomb_rate * 100),
-    multiplier: percent(rule.reward_multiplier)
-  })
-}
-const superRule = computed(() => balanceRules.value.find(rule => rule.id === 'super'))
-const baseRuleLine = computed(() => {
-  const tier = current.value
-  const probability = tier?.base_bomb_probability
-  const rate = tier?.base_bomb_rate
-  if (typeof probability !== 'number' || !Number.isFinite(probability) || probability < 0 || probability > 10000) return ''
-  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0 || rate > 1) return ''
-  return t('slots.baseRuleLine', {
-    prob: percent(probability / 100),
-    rate: percent(rate * 100)
-  })
-})
-const effectiveBombProbability = computed(() => firstFree.value ? 0 : poolBomb.value / 100)
-const effectiveBombRate = computed(() => firstFree.value ? 0 : (current.value?.bomb_rate ?? 0) * 100)
-const effectiveMultiplier = computed(() => current.value?.reward_multiplier ?? (lowRule.value && currentRule.value === 'low' ? lowRule.value.reward_multiplier : 1))
 const maxLoss = computed(() => {
   const tier = current.value
   if (!tier || firstFree.value) return 0
-  const miss = tier.outcomes.find(outcome => outcome.kind === 'miss')?.probability ?? 0
-  if (poolBomb.value <= 0 && miss <= 0) return 0
-  return tier.cost + (poolBomb.value > 0 ? tier.max_bomb : 0)
+  return tier.cost + tier.max_bomb
 })
 const pending = computed(() => status.value?.pending ?? null)
 const seconds = computed(() => pending.value ? Math.max(0, Math.ceil((Date.parse(pending.value.expires_at) - clock.value - offset.value) / 1000)) : 0)
@@ -258,33 +157,26 @@ async function load(): Promise<boolean> {
 async function refreshBalance() { try { await auth.refreshUser() } catch { app.showWarning(t('slots.refreshFailed')) } }
 function start(count: number) {
   if (!canPlay.value) return
-  batchBomb = poolBomb.value
-  batchRulesKey = effectiveRulesKey.value
   batchLeft.value = unresolved.value ? 1 : Math.min(count, current.value?.remaining ?? 0)
   void nextRound()
 }
 async function nextRound() {
   if (!active || batchLeft.value <= 0 || pending.value || spinning.value) return
-  if (!unresolved.value && (poolBomb.value !== batchBomb || effectiveRulesKey.value !== batchRulesKey)) {
-    batchLeft.value = 0
-    error.value = t('slots.oddsChanged')
-    return
-  }
   spinning.value = true; error.value = ''; batchLeft.value--
-  const request: SavedSpin = unresolved.value ?? { tier: selected.value, key: crypto.randomUUID(), bomb: batchBomb, rulesKey: batchRulesKey }
+  const request: SavedSpin = unresolved.value ?? { tier: selected.value, key: crypto.randomUUID() }
   remember(request)
   let refreshed = true
   try {
-    const r = await slotsAPI.spin(request.tier, request.key, request.bomb, request.rulesKey)
+    const r = await slotsAPI.spin(request.tier, request.key)
     remember(null); latest.value = r
     if (status.value) { status.value.balance = r.balance_after; status.value.pending = r.status === 'pending' ? r : null }
     refreshed = await load()
     if (refreshed) await refreshBalance()
     else batchLeft.value = 0
   } catch (e) {
-    error.value = extractApiErrorMessage(e, t('slots.actionFailed'), { SLOT_ODDS_CHANGED: t('slots.oddsChanged') })
+    error.value = extractApiErrorMessage(e, t('slots.actionFailed'))
     batchLeft.value = 0
-    if (extractApiErrorCode(e) === 'SLOT_ODDS_CHANGED' || (isAxiosError(e) && e.response && e.response.status >= 400 && e.response.status < 500)) remember(null)
+    if (isAxiosError(e) && e.response && e.response.status >= 400 && e.response.status < 500) remember(null)
     // Keep the request ID until the server confirms the result, even after a lost response.
     await load()
     refreshed = false
@@ -310,7 +202,7 @@ async function settle(action: 'collect' | 'double', continueBatch = true) {
 }
 function focus() { if (!spinning.value && !settling.value) void load() }
 onMounted(async () => {
-  try { const saved = sessionStorage.getItem(storageKey()); if (saved) { const v = JSON.parse(saved); if (['free', 'normal', 'premium'].includes(v.tier) && typeof v.key === 'string' && (v.bomb == null || typeof v.bomb === 'number') && (v.rulesKey == null || typeof v.rulesKey === 'string')) { unresolved.value = v; selected.value = v.tier } } } catch { /* A corrupted or unavailable browser store does not affect server records. */ }
+  try { const saved = sessionStorage.getItem(storageKey()); if (saved) { const v = JSON.parse(saved); if (['free', 'normal', 'premium'].includes(v?.tier) && typeof v?.key === 'string') { unresolved.value = { tier: v.tier, key: v.key }; selected.value = v.tier } } } catch { /* A corrupted or unavailable browser store does not affect server records. */ }
   await load()
   timer = setInterval(() => { clock.value = Date.now(); if (pending.value && seconds.value <= 0 && !settling.value && !settleError.value) void settle('collect') }, 1000)
   window.addEventListener('focus', focus)

@@ -327,7 +327,7 @@ func TestSlotBalanceThresholdsAndSwitches(t *testing.T) {
 	if got := onlySuper.ResolveSlotTier(onlySuper.Tiers[1], .01); got.BalanceRule != SlotBalanceRuleBase {
 		t.Fatalf("disabled low/high rule applied: %+v", got)
 	}
-	if got := onlySuper.ResolveSlotTier(onlySuper.Tiers[1], .03); got.BalanceRule != SlotBalanceRuleSuper || len(got.BalanceRules) != 1 || got.BalanceRules[0].ID != SlotBalanceRuleSuper {
+	if got := onlySuper.ResolveSlotTier(onlySuper.Tiers[1], .03); got.BalanceRule != SlotBalanceRuleSuper || got.RewardMultiplier != 1 {
 		t.Fatalf("super-only switch did not apply: %+v", got)
 	}
 
@@ -414,9 +414,8 @@ func TestSlotBalanceRuleValidationInheritanceAndConservation(t *testing.T) {
 	if super.Tier.BombProbability() != 800 || super.Tier.BombRate != .6 {
 		t.Fatalf("super did not inherit enabled high fields independently: %+v", super.Tier)
 	}
-	inheritedRules := super.BalanceRules
-	if len(inheritedRules) != 3 || inheritedRules[2].ID != SlotBalanceRuleSuper || inheritedRules[2].BombProbability != 800 || inheritedRules[2].BombRate != .6 || inheritedRules[2].RewardMultiplier != 1 {
-		t.Fatalf("super effective balance rule: %+v", inheritedRules)
+	if super.BalanceRule != SlotBalanceRuleSuper || super.RewardMultiplier != 1 {
+		t.Fatalf("super effective balance rule: %+v", super)
 	}
 
 	c.HighBalanceEnabled = false
@@ -676,160 +675,143 @@ func TestSlotLowBalanceJackpotInterval(t *testing.T) {
 	}
 }
 
-func TestSlotRulesKeyAndExpectedRules(t *testing.T) {
+func assertNoForbiddenSlotJSONKeys(t *testing.T, data []byte) {
+	t.Helper()
+	forbidden := map[string]bool{
+		"probability":                    true,
+		"base_bomb_probability":          true,
+		"base_bomb_rate":                 true,
+		"balance_rule":                   true,
+		"balance_rules":                  true,
+		"reward_multiplier":              true,
+		"rules_key":                      true,
+		"high_balance_threshold":         true,
+		"low_balance_bomb_probability":   true,
+		"high_balance_bomb_probability":  true,
+		"super_balance_bomb_probability": true,
+		"low_balance_bomb_rate":          true,
+		"high_balance_bomb_rate":         true,
+		"super_balance_bomb_rate":        true,
+	}
+	var walk func(any)
+	walk = func(node any) {
+		switch typed := node.(type) {
+		case map[string]any:
+			for k, v := range typed {
+				if forbidden[k] {
+					t.Fatalf("unexpected secret key %q in player JSON: %s", k, string(data))
+				}
+				walk(v)
+			}
+		case []any:
+			for _, item := range typed {
+				walk(item)
+			}
+		}
+	}
+	var parsed any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal player JSON: %v", err)
+	}
+	walk(parsed)
+}
+
+func TestSlotStatusJSONHidesProbabilitiesAndBalanceRules(t *testing.T) {
+	c := DefaultSlotConfig()
+	c.LowBalanceEnabled, c.HighBalanceEnabled, c.SuperBalanceEnabled = true, true, true
+	c.LowBalanceThreshold, c.HighBalanceThreshold, c.SuperBalanceThreshold = 50, 200, 500
+	c.LowBalanceRewardMultiplier = 1.25
+	zero := 0
+	highProb, superProb := 800, 1200
+	lowRate, highRate, superRate := .01, .2, .4
+	c.Tiers[0].LowBalanceBombProbability = &zero
+	c.Tiers[0].LowBalanceBombRate = &lowRate
+	c.Tiers[1].HighBalanceBombProbability = &highProb
+	c.Tiers[1].HighBalanceBombRate = &highRate
+	c.Tiers[2].SuperBalanceBombProbability = &superProb
+	c.Tiers[2].SuperBalanceBombRate = &superRate
+
+	status := SlotStatus{
+		Enabled:  c.Enabled,
+		Today:    "2026-12-22",
+		Timezone: "Asia/Shanghai",
+		Balance:  40,
+		TodayNet: 1.5,
+		Tiers:    make([]SlotTierStatus, 0, len(c.Tiers)),
+		Records:  []SlotRound{},
+	}
+	for _, tier := range c.Tiers {
+		effective := c.ResolveSlotTier(tier, status.Balance)
+		outcomes := make([]SlotPlayerOutcome, len(effective.Tier.Outcomes))
+		for i, o := range effective.Tier.Outcomes {
+			outcomes[i] = SlotPlayerOutcome{ID: o.ID, Kind: o.Kind, Reward: o.Reward}
+		}
+		status.Tiers = append(status.Tiers, SlotTierStatus{
+			ID:            effective.Tier.ID,
+			Cost:          effective.Tier.Cost,
+			DailyLimit:    effective.Tier.DailyLimit,
+			BombRate:      effective.Tier.BombRate,
+			FirstReward:   effective.Tier.FirstReward,
+			StreakBonuses: effective.Tier.StreakBonuses,
+			Outcomes:      outcomes,
+			Remaining:     tier.DailyLimit,
+			MaxBomb:       SlotMaxBomb(effective.Tier, status.Balance),
+		})
+	}
+	data, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoForbiddenSlotJSONKeys(t, data)
+	if len(status.Tiers[0].Outcomes) != len(c.Tiers[0].Outcomes) {
+		t.Fatalf("zero-probability tier omitted outcomes: got %d want %d", len(status.Tiers[0].Outcomes), len(c.Tiers[0].Outcomes))
+	}
+}
+
+func TestSlotSpinIgnoresLegacyProbingFieldsAndResolvesEffectiveTier(t *testing.T) {
 	c := DefaultSlotConfig()
 	c.LowBalanceEnabled, c.HighBalanceEnabled, c.SuperBalanceEnabled = true, true, true
 	c.LowBalanceThreshold, c.HighBalanceThreshold, c.SuperBalanceThreshold = 50, 200, 500
 	c.LowBalanceRewardMultiplier = 1.2
 	tier := c.Tiers[1]
-	highProbability, highRate := 1600, .5
-	tier.HighBalanceBombProbability = &highProbability
+	lowProb, highProb, superProb := 50, 1600, 2400
+	lowRate, highRate, superRate := .1, .5, .6
+	tier.LowBalanceBombProbability = &lowProb
+	tier.LowBalanceBombRate = &lowRate
+	tier.HighBalanceBombProbability = &highProb
 	tier.HighBalanceBombRate = &highRate
-	c.Tiers[1] = tier
+	tier.SuperBalanceBombProbability = &superProb
+	tier.SuperBalanceBombRate = &superRate
 
-	lowKey := c.ResolveSlotTier(tier, 10).RulesKey
-	if lowKey == "" || lowKey != c.ResolveSlotTier(tier, 49.99).RulesKey {
-		t.Fatal("rules key changed within one rule or was empty")
+	var reqWithProbe SlotSpinRequest
+	payload := `{"tier":"normal","request_id":"11111111-1111-1111-1111-111111111111","expected_bomb_probability":9999,"expected_rules_key":"stale-or-probed-key"}`
+	if err := json.Unmarshal([]byte(payload), &reqWithProbe); err != nil {
+		t.Fatalf("unmarshal request with legacy probing fields: %v", err)
 	}
-	baseKey := c.ResolveSlotTier(tier, 100).RulesKey
-	highKey := c.ResolveSlotTier(tier, 300).RulesKey
-	superKey := c.ResolveSlotTier(tier, 600).RulesKey
-	if lowKey == baseKey || highKey == baseKey || superKey == highKey {
-		t.Fatal("rules key did not distinguish matched rules")
-	}
-	if c.ResolveSlotTier(tier, 300).RulesKey != highKey {
-		t.Fatal("rules key was not stable for the same tier and balance")
-	}
-	unchangedLowKey := lowKey
-	tier.DailyLimit = 99
-	tier.HighBalanceBombProbability = new(int)
-	*tier.HighBalanceBombProbability = 3200
-	c.Tiers[1] = tier
-	if got := c.ResolveSlotTier(tier, 40).RulesKey; got != unchangedLowKey {
-		t.Fatal("rules key included an unrelated high rule or daily limit")
-	}
-	tier.HighBalanceBombProbability = &highProbability
-	tier.HighBalanceBombRate = &highRate
-	c.Tiers[1] = tier
-	c.LowBalanceRewardMultiplier = 1.5
-	if got := c.ResolveSlotTier(tier, 40).RulesKey; got == unchangedLowKey {
-		t.Fatal("rules key ignored the low reward multiplier")
-	}
-	c.LowBalanceRewardMultiplier = 1.2
-	c.Tiers[1].Outcomes[1].Reward += .01
-	if got := c.ResolveSlotTier(c.Tiers[1], 40).RulesKey; got == unchangedLowKey {
-		t.Fatal("rules key ignored an effective reward change")
+	if reqWithProbe.Tier != "normal" || reqWithProbe.RequestID != "11111111-1111-1111-1111-111111111111" {
+		t.Fatalf("unexpected decoded request: %+v", reqWithProbe)
 	}
 
-	gating := DefaultSlotConfig()
-	gating.LowBalanceEnabled, gating.HighBalanceEnabled, gating.SuperBalanceEnabled = true, true, true
-	gating.LowBalanceThreshold, gating.HighBalanceThreshold, gating.SuperBalanceThreshold = 50, 200, 500
-	gating.LowBalanceRewardMultiplier = 1.2
-	tier = gating.Tiers[1]
-	tier.HighBalanceBombProbability = &highProbability
-	tier.HighBalanceBombRate = &highRate
-	gating.Tiers[1] = tier
-	baseEffective := gating.ResolveSlotTier(tier, 100)
-	lowEffective := gating.ResolveSlotTier(tier, 40)
-	superEffective := gating.ResolveSlotTier(tier, 600)
 	for _, tc := range []struct {
-		name    string
-		balance float64
+		balance  float64
+		rule     string
+		bombProb int
+		bombRate float64
+		mult     float64
 	}{
-		{"base legacy", 100},
-		{"low missing key", 40},
-		{"super missing key", 600},
+		{40, SlotBalanceRuleLow, 50, .1, 1.2},
+		{100, SlotBalanceRuleBase, 100, .03, 1},
+		{300, SlotBalanceRuleHigh, 1600, .5, 1},
+		{600, SlotBalanceRuleSuper, 2400, .6, 1},
 	} {
-		req := SlotSpinRequest{ExpectedBombProbability: new(int)}
-		if tc.name == "base legacy" {
-			*req.ExpectedBombProbability = baseEffective.Tier.BombProbability()
-		} else {
-			effective := lowEffective
-			if tc.name == "super missing key" {
-				effective = superEffective
-			}
-			*req.ExpectedBombProbability = effective.Tier.BombProbability()
-		}
-		_, err := gating.SpinTierForBalance(tier, tc.balance, req)
-		if tc.name == "base legacy" {
+		for _, req := range []SlotSpinRequest{reqWithProbe, {Tier: "normal", RequestID: "22222222-2222-2222-2222-222222222222"}} {
+			got, err := c.SpinTierForBalance(tier, tc.balance, req)
 			if err != nil {
-				t.Fatalf("%s rejected: %v", tc.name, err)
+				t.Fatalf("balance %v unexpectedly rejected: %v", tc.balance, err)
 			}
-		} else if err != ErrSlotOddsChanged {
-			t.Fatalf("%s accepted: %v", tc.name, err)
+			if got.BalanceRule != tc.rule || got.Tier.BombProbability() != tc.bombProb || got.Tier.BombRate != tc.bombRate || got.RewardMultiplier != tc.mult {
+				t.Fatalf("balance %v: got %+v", tc.balance, got)
+			}
 		}
-	}
-	if _, err := gating.SpinTierForBalance(tier, 40, SlotSpinRequest{ExpectedRulesKey: lowEffective.RulesKey}); err != nil {
-		t.Fatalf("low request with key rejected: %v", err)
-	}
-	if _, err := gating.SpinTierForBalance(tier, 600, SlotSpinRequest{ExpectedRulesKey: superEffective.RulesKey}); err != nil {
-		t.Fatalf("super request with key rejected: %v", err)
-	}
-	if _, err := gating.SpinTierForBalance(tier, 300, SlotSpinRequest{ExpectedRulesKey: baseKey}); err != ErrSlotOddsChanged {
-		t.Fatalf("unrelated key accepted: %v", err)
-	}
-	unchangedHigh := gating.ResolveSlotTier(tier, 300)
-	if _, err := gating.SpinTierForBalance(tier, 300, SlotSpinRequest{ExpectedRulesKey: unchangedHigh.RulesKey}); err != nil {
-		t.Fatalf("matching high rules key rejected: %v", err)
-	}
-	matchingHigh := gating.ResolveSlotTier(tier, 300)
-	mismatchedBomb := matchingHigh.Tier.BombProbability() + 1
-	if _, err := gating.SpinTierForBalance(tier, 300, SlotSpinRequest{ExpectedRulesKey: matchingHigh.RulesKey, ExpectedBombProbability: &mismatchedBomb}); err != ErrSlotOddsChanged {
-		t.Fatalf("mismatched legacy bomb accepted: %v", err)
-	}
-
-	probabilityOnly := DefaultSlotConfig()
-	probabilityOnly.HighBalanceEnabled = true
-	tier = probabilityOnly.Tiers[1]
-	tier.HighBalanceBombProbability = &highProbability
-	probabilityOnly.Tiers[1] = tier
-	effective := probabilityOnly.ResolveSlotTier(tier, 300)
-	expectedBomb := effective.Tier.BombProbability()
-	if _, err := probabilityOnly.SpinTierForBalance(tier, 300, SlotSpinRequest{ExpectedBombProbability: &expectedBomb}); err != nil {
-		t.Fatalf("legacy high-probability request rejected: %v", err)
-	}
-	if _, err := probabilityOnly.SpinTierForBalance(tier, 300, SlotSpinRequest{}); err != nil {
-		t.Fatalf("high-probability request without key rejected: %v", err)
-	}
-
-	rateOnly := DefaultSlotConfig()
-	rateOnly.HighBalanceEnabled = true
-	tier = rateOnly.Tiers[1]
-	tier.HighBalanceBombRate = &highRate
-	rateOnly.Tiers[1] = tier
-	effective = rateOnly.ResolveSlotTier(tier, 300)
-	if _, err := rateOnly.SpinTierForBalance(tier, 300, SlotSpinRequest{}); err != ErrSlotOddsChanged {
-		t.Fatalf("high rate change accepted without key: %v", err)
-	}
-	if _, err := rateOnly.SpinTierForBalance(tier, 300, SlotSpinRequest{ExpectedRulesKey: effective.RulesKey}); err != nil {
-		t.Fatalf("high rate change rejected with matching key: %v", err)
-	}
-
-	rewardOnly := DefaultSlotConfig()
-	rewardOnly.LowBalanceEnabled = true
-	lowTier := rewardOnly.Tiers[1]
-	lowRate := .2
-	lowTier.LowBalanceBombRate = &lowRate
-	rewardOnly.Tiers[1] = lowTier
-	effective = rewardOnly.ResolveSlotTier(lowTier, 40)
-	if _, err := rewardOnly.SpinTierForBalance(lowTier, 40, SlotSpinRequest{ExpectedRulesKey: effective.RulesKey}); err != nil {
-		t.Fatalf("low request with matching key rejected: %v", err)
-	}
-	rewardOnly.LowBalanceRewardMultiplier = 1.25
-	oldKey := effective.RulesKey
-	if _, err := rewardOnly.SpinTierForBalance(lowTier, 40, SlotSpinRequest{ExpectedRulesKey: oldKey}); err != ErrSlotOddsChanged {
-		t.Fatalf("old low reward rules key accepted: %v", err)
-	}
-
-	highReward := DefaultSlotConfig()
-	highReward.HighBalanceEnabled = true
-	highTier := highReward.Tiers[1]
-	highProbability = 1400
-	highTier.HighBalanceBombProbability = &highProbability
-	highReward.Tiers[1] = highTier
-	effective = highReward.ResolveSlotTier(highTier, 300)
-	highReward.Tiers[1].Outcomes[1].Reward += .01
-	if _, err := highReward.SpinTierForBalance(highReward.Tiers[1], 300, SlotSpinRequest{ExpectedRulesKey: effective.RulesKey}); err != ErrSlotOddsChanged {
-		t.Fatalf("old rules key accepted after bonus reward change: %v", err)
 	}
 }

@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"math"
@@ -16,14 +14,13 @@ import (
 )
 
 var (
-	ErrSlotConfig      = infraerrors.BadRequest("SLOT_INVALID_CONFIG", "Invalid slot machine settings")
-	ErrSlotDisabled    = infraerrors.Forbidden("SLOT_DISABLED", "The slot machine is disabled")
-	ErrSlotLimit       = infraerrors.Conflict("SLOT_DAILY_LIMIT", "No plays remaining in this tier today")
-	ErrSlotPending     = infraerrors.Conflict("SLOT_PENDING_REWARD", "Please collect your pending reward first")
-	ErrSlotBalance     = infraerrors.BadRequest("SLOT_INSUFFICIENT_BALANCE", "Insufficient available balance")
-	ErrSlotRequest     = infraerrors.BadRequest("SLOT_INVALID_REQUEST", "Invalid slot machine request")
-	ErrSlotOddsChanged = infraerrors.Conflict("SLOT_ODDS_CHANGED", "Bomb probability changed. Review the updated odds and try again.")
-	ErrSlotNotFound    = infraerrors.NotFound("SLOT_NOT_FOUND", "Round not found")
+	ErrSlotConfig   = infraerrors.BadRequest("SLOT_INVALID_CONFIG", "Invalid slot machine settings")
+	ErrSlotDisabled = infraerrors.Forbidden("SLOT_DISABLED", "The slot machine is disabled")
+	ErrSlotLimit    = infraerrors.Conflict("SLOT_DAILY_LIMIT", "No plays remaining in this tier today")
+	ErrSlotPending  = infraerrors.Conflict("SLOT_PENDING_REWARD", "Please collect your pending reward first")
+	ErrSlotBalance  = infraerrors.BadRequest("SLOT_INSUFFICIENT_BALANCE", "Insufficient available balance")
+	ErrSlotRequest  = infraerrors.BadRequest("SLOT_INVALID_REQUEST", "Invalid slot machine request")
+	ErrSlotNotFound = infraerrors.NotFound("SLOT_NOT_FOUND", "Round not found")
 )
 
 type SlotOutcome struct {
@@ -31,6 +28,11 @@ type SlotOutcome struct {
 	Kind        string  `json:"kind"`
 	Probability int     `json:"probability"` // Basis points, total 10,000.
 	Reward      float64 `json:"reward"`      // Net prize; the paid stake is returned separately.
+}
+type SlotPlayerOutcome struct {
+	ID     string  `json:"id"`
+	Kind   string  `json:"kind"`
+	Reward float64 `json:"reward"`
 }
 type SlotTier struct {
 	ID                          string        `json:"id"`
@@ -73,20 +75,10 @@ const (
 	SlotBalanceRuleSuper = "super"
 )
 
-type SlotBalanceRule struct {
-	ID               string  `json:"id"`
-	Threshold        float64 `json:"threshold"`
-	BombProbability  int     `json:"bomb_probability"`
-	BombRate         float64 `json:"bomb_rate"`
-	RewardMultiplier float64 `json:"reward_multiplier"`
-}
-
 type SlotEffectiveTier struct {
 	Tier             SlotTier
 	BalanceRule      string
 	RewardMultiplier float64
-	RulesKey         string
-	BalanceRules     []SlotBalanceRule
 }
 
 func defaultSlotConfigScalars() SlotConfig {
@@ -259,32 +251,6 @@ func (c SlotConfig) slotBalanceOdds(t SlotTier, rule string) (int, float64) {
 	return probability, rate
 }
 
-func (c SlotConfig) slotBalanceRulesForTier(t SlotTier) []SlotBalanceRule {
-	rules := make([]SlotBalanceRule, 0, 3)
-	if c.LowBalanceEnabled {
-		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleLow)
-		rules = append(rules, SlotBalanceRule{
-			ID: SlotBalanceRuleLow, Threshold: c.LowBalanceThreshold, BombProbability: probability,
-			BombRate: rate, RewardMultiplier: c.LowBalanceRewardMultiplier,
-		})
-	}
-	if c.HighBalanceEnabled {
-		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleHigh)
-		rules = append(rules, SlotBalanceRule{
-			ID: SlotBalanceRuleHigh, Threshold: c.HighBalanceThreshold, BombProbability: probability,
-			BombRate: rate, RewardMultiplier: 1,
-		})
-	}
-	if c.SuperBalanceEnabled {
-		probability, rate := c.slotBalanceOdds(t, SlotBalanceRuleSuper)
-		rules = append(rules, SlotBalanceRule{
-			ID: SlotBalanceRuleSuper, Threshold: c.SuperBalanceThreshold, BombProbability: probability,
-			BombRate: rate, RewardMultiplier: 1,
-		})
-	}
-	return rules
-}
-
 func slotRewardWithMultiplier(reward, multiplier float64) float64 {
 	if multiplier == 1 || reward == 0 {
 		return reward
@@ -293,29 +259,6 @@ func slotRewardWithMultiplier(reward, multiplier float64) float64 {
 	multiplierHundredths := int64(math.Round(multiplier * 100))
 	roundedCents := (rewardCents*multiplierHundredths + 50) / 100
 	return float64(roundedCents) / 100
-}
-
-func slotRulesKey(t SlotTier, balanceRule string, rewardMultiplier float64) string {
-	payload := struct {
-		Tier             string        `json:"tier"`
-		Cost             float64       `json:"cost"`
-		BombRate         float64       `json:"bomb_rate"`
-		FirstReward      float64       `json:"first_reward"`
-		StreakBonuses    []float64     `json:"streak_bonuses"`
-		Outcomes         []SlotOutcome `json:"outcomes"`
-		BalanceRule      string        `json:"balance_rule"`
-		RewardMultiplier float64       `json:"reward_multiplier"`
-	}{
-		Tier: t.ID, Cost: t.Cost, BombRate: t.BombRate, FirstReward: t.FirstReward,
-		StreakBonuses: t.StreakBonuses, Outcomes: t.Outcomes,
-		BalanceRule: balanceRule, RewardMultiplier: rewardMultiplier,
-	}
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 // ResolveSlotTier uses the pre-entry balance. Only misses can become bombs.
@@ -355,7 +298,6 @@ func (c SlotConfig) ResolveSlotTier(t SlotTier, balance float64) SlotEffectiveTi
 	}
 	return SlotEffectiveTier{
 		Tier: effective, BalanceRule: rule, RewardMultiplier: multiplier,
-		RulesKey: slotRulesKey(effective, rule, multiplier), BalanceRules: c.slotBalanceRulesForTier(t),
 	}
 }
 
@@ -363,30 +305,13 @@ func (c SlotConfig) TierForBalance(t SlotTier, balance float64) SlotTier {
 	return c.ResolveSlotTier(t, balance).Tier
 }
 
-func (c SlotConfig) SpinTierForBalance(t SlotTier, balance float64, req SlotSpinRequest) (SlotEffectiveTier, error) {
-	effective := c.ResolveSlotTier(t, balance)
-	if req.ExpectedRulesKey != "" && req.ExpectedRulesKey != effective.RulesKey {
-		return SlotEffectiveTier{}, ErrSlotOddsChanged
-	}
-	if req.ExpectedRulesKey == "" {
-		if effective.BalanceRule == SlotBalanceRuleLow || effective.BalanceRule == SlotBalanceRuleSuper {
-			return SlotEffectiveTier{}, ErrSlotOddsChanged
-		}
-		if effective.BalanceRule == SlotBalanceRuleHigh && effective.Tier.BombRate != t.BombRate {
-			return SlotEffectiveTier{}, ErrSlotOddsChanged
-		}
-	}
-	if req.ExpectedBombProbability != nil && *req.ExpectedBombProbability != effective.Tier.BombProbability() {
-		return SlotEffectiveTier{}, ErrSlotOddsChanged
-	}
-	return effective, nil
+func (c SlotConfig) SpinTierForBalance(t SlotTier, balance float64, _ SlotSpinRequest) (SlotEffectiveTier, error) {
+	return c.ResolveSlotTier(t, balance), nil
 }
 
 type SlotSpinRequest struct {
-	Tier                    string `json:"tier" binding:"required"`
-	RequestID               string `json:"request_id" binding:"required"`
-	ExpectedBombProbability *int   `json:"expected_bomb_probability"`
-	ExpectedRulesKey        string `json:"expected_rules_key"`
+	Tier      string `json:"tier" binding:"required"`
+	RequestID string `json:"request_id" binding:"required"`
 }
 
 type SlotRound struct {
@@ -409,29 +334,28 @@ type SlotRound struct {
 	SettledAt    *time.Time `json:"settled_at"`
 }
 type SlotTierStatus struct {
-	SlotTier
-	BaseBombProbability int               `json:"base_bomb_probability"`
-	BaseBombRate        float64           `json:"base_bomb_rate"`
-	Remaining           int               `json:"remaining"`
-	Streak              int               `json:"streak"`
-	BombUsed            float64           `json:"bomb_used"`
-	MaxBomb             float64           `json:"max_bomb"`
-	BalanceRule         string            `json:"balance_rule"`
-	RewardMultiplier    float64           `json:"reward_multiplier"`
-	RulesKey            string            `json:"rules_key"`
-	BalanceRules        []SlotBalanceRule `json:"balance_rules"`
+	ID            string              `json:"id"`
+	Cost          float64             `json:"cost"`
+	DailyLimit    int                 `json:"daily_limit"`
+	BombRate      float64             `json:"bomb_rate"`
+	FirstReward   float64             `json:"first_reward"`
+	StreakBonuses []float64           `json:"streak_bonuses"`
+	Outcomes      []SlotPlayerOutcome `json:"outcomes"`
+	Remaining     int                 `json:"remaining"`
+	Streak        int                 `json:"streak"`
+	BombUsed      float64             `json:"bomb_used"`
+	MaxBomb       float64             `json:"max_bomb"`
 }
 type SlotStatus struct {
-	Enabled              bool             `json:"enabled"`
-	HighBalanceThreshold float64          `json:"high_balance_threshold,omitempty"`
-	Today                string           `json:"today"`
-	Timezone             string           `json:"timezone"`
-	ServerTime           time.Time        `json:"server_time"`
-	Balance              float64          `json:"balance"`
-	TodayNet             float64          `json:"today_net"`
-	Tiers                []SlotTierStatus `json:"tiers"`
-	Pending              *SlotRound       `json:"pending"`
-	Records              []SlotRound      `json:"records"`
+	Enabled    bool             `json:"enabled"`
+	Today      string           `json:"today"`
+	Timezone   string           `json:"timezone"`
+	ServerTime time.Time        `json:"server_time"`
+	Balance    float64          `json:"balance"`
+	TodayNet   float64          `json:"today_net"`
+	Tiers      []SlotTierStatus `json:"tiers"`
+	Pending    *SlotRound       `json:"pending"`
+	Records    []SlotRound      `json:"records"`
 }
 type SlotTierStats struct {
 	Tier              string  `json:"tier"`
