@@ -188,6 +188,41 @@ describe('Lucky Slots reward flow', () => {
     expect(text).toContain('BombBalance percentage penalty')
   })
 
+  it('renders the matching reel emblem on every prize-pool card without probability labels', async () => {
+    state.tiers.push({
+      id: 'normal',
+      cost: 5,
+      daily_limit: 5,
+      bomb_rate: 0.03,
+      first_reward: 0,
+      streak_bonuses: [5, 15, 50],
+      outcomes: [
+        { id: 'miss', kind: 'miss', reward: 0 },
+        { id: 'refund', kind: 'refund', reward: 0 },
+        { id: 'small', kind: 'win', reward: 5 },
+        { id: 'jackpot', kind: 'win', reward: 50 },
+        { id: 'bomb', kind: 'bomb', reward: 0 }
+      ],
+      remaining: 5,
+      streak: 0,
+      bomb_used: 0,
+      max_bomb: 99
+    })
+    await render()
+    const emblemsOf = () => wrapper!.findAll('[data-testid="slots-prize-card"]').map(card => [card.attributes('data-outcome-id'), card.get('[data-symbol]').attributes('data-symbol')])
+    // First free play: guarantee card reuses the small-prize coin emblem.
+    expect(emblemsOf()).toEqual([['guaranteed', 'small'], ['small', 'small']])
+
+    await wrapper!.findAll('button').find(b => b.text().startsWith('Standard'))!.trigger('click')
+    await flushPromises()
+    const cards = wrapper!.findAll('[data-testid="slots-prize-card"]')
+    expect(emblemsOf()).toEqual([['miss', 'miss'], ['refund', 'refund'], ['small', 'small'], ['jackpot', 'jackpot'], ['bomb', 'bomb']])
+    for (const card of cards) {
+      expect(card.find('svg').exists()).toBe(true)
+      expect(card.text()).not.toMatch(/%/)
+    }
+  })
+
   it('shows $0.00 maxLoss on first free play and cost + max_bomb on regular plays', async () => {
     state.tiers.push({
       id: 'normal',

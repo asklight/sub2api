@@ -4,20 +4,20 @@
       <div v-if="error" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-red-600 dark:text-red-400">
         <p>{{ error }}</p><button class="btn btn-secondary btn-sm" :disabled="loading || spinning" @click="load">{{ t('slots.retry') }}</button>
       </div>
-      <p v-if="!status && loading" role="status" class="py-12 text-center text-gray-500">{{ t('slots.loading') }}</p>
+      <p v-if="!status && loading" role="status" class="py-12 text-center text-sm text-gray-500 dark:text-dark-400">{{ t('slots.loading') }}</p>
       <template v-if="status">
         <div class="grid gap-4 sm:grid-cols-3">
-          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.balance') }}</p><p class="mt-2 text-2xl font-semibold text-primary-600 dark:text-primary-400">{{ money(status.balance) }}</p></div>
-          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.todayNet') }}</p><p class="mt-2 text-2xl font-semibold" :class="status.today_net < 0 ? 'text-amber-600' : 'text-primary-600 dark:text-primary-400'">{{ signed(status.today_net) }}</p></div>
-          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.remainingTotal') }}</p><p class="mt-2 text-2xl font-semibold text-gray-900 dark:text-white">{{ status.tiers.reduce((sum, tier) => sum + tier.remaining, 0) }}<span class="ml-2 text-sm font-normal text-gray-400">/ {{ status.tiers.reduce((sum, tier) => sum + tier.daily_limit, 0) }}</span></p></div>
+          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.balance') }}</p><p class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-primary-600 dark:text-primary-400">{{ money(status.balance) }}</p></div>
+          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.todayNet') }}</p><p class="mt-2 text-2xl font-semibold tracking-tight tabular-nums" :class="status.today_net < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ signed(status.today_net) }}</p></div>
+          <div class="card p-5"><p class="text-sm text-gray-500 dark:text-dark-400">{{ t('slots.remainingTotal') }}</p><p class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-white">{{ status.tiers.reduce((sum, tier) => sum + tier.remaining, 0) }}<span class="ml-2 text-sm font-normal text-gray-400 dark:text-dark-500">/ {{ status.tiers.reduce((sum, tier) => sum + tier.daily_limit, 0) }}</span></p></div>
         </div>
         <div class="grid gap-6 xl:grid-cols-3">
           <div class="card p-5 sm:p-6 xl:col-span-2">
             <div class="grid grid-cols-3 gap-2 sm:gap-3">
-              <button v-for="tier in status.tiers" :key="tier.id" class="rounded-xl border p-3 text-left transition sm:p-4" :class="selected === tier.id ? 'border-primary-400 bg-primary-50 text-primary-800 dark:border-primary-600 dark:bg-primary-900/20 dark:text-primary-200' : 'border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-dark-700 dark:text-dark-300 dark:hover:bg-dark-800'" :disabled="locked" :aria-pressed="selected === tier.id" @click="selected = tier.id">
-                <span class="block text-sm font-semibold sm:text-base">{{ t(`slots.${tier.id}`) }}</span>
-                <span class="mt-1 block text-xs sm:text-sm">{{ tier.cost ? t('slots.cost', { amount: money(tier.cost) }) : t('slots.freeCost') }}</span>
-                <span class="mt-3 block text-xs opacity-75">{{ t('slots.remaining', { count: tier.remaining, total: tier.daily_limit }) }}</span>
+              <button v-for="tier in status.tiers" :key="tier.id" type="button" class="min-w-0 rounded-xl border p-2.5 text-left transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 disabled:cursor-not-allowed sm:p-4" :class="selected === tier.id ? 'border-primary-300 bg-primary-50 text-primary-800 shadow-sm dark:border-primary-700 dark:bg-primary-900/20 dark:text-primary-200' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50 disabled:opacity-60 disabled:hover:border-gray-200 disabled:hover:bg-white dark:border-dark-700 dark:bg-dark-800/40 dark:text-dark-300 dark:hover:border-dark-600 dark:hover:bg-dark-800 dark:disabled:hover:border-dark-700 dark:disabled:hover:bg-dark-800/40'" :disabled="locked" :aria-pressed="selected === tier.id" @click="selected = tier.id">
+                <span class="block truncate text-sm font-semibold sm:text-base">{{ t(`slots.${tier.id}`) }}</span>
+                <span class="mt-1 block break-words text-[11px] leading-snug tabular-nums sm:text-sm">{{ tier.cost ? t('slots.cost', { amount: money(tier.cost) }) : t('slots.freeCost') }}</span>
+                <span class="mt-2 block break-words text-[11px] leading-snug tabular-nums opacity-75 sm:mt-3 sm:text-xs">{{ t('slots.remaining', { count: tier.remaining, total: tier.daily_limit }) }}</span>
               </button>
             </div>
             <div class="my-6">
@@ -30,16 +30,16 @@
             </div>
             <template v-if="current">
               <div class="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm">
-                <span class="rounded-full bg-primary-50 px-3 py-1.5 font-medium text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.streak', { count: current.streak }) }}</span>
-                <span class="text-xs text-gray-500 dark:text-dark-400">{{ t('slots.maxLoss', { amount: money(maxLoss) }) }}</span>
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 text-xs font-medium tabular-nums text-primary-700 dark:bg-primary-900/20 dark:text-primary-300 sm:text-sm"><span class="h-1.5 w-1.5 rounded-full bg-primary-500" aria-hidden="true"></span>{{ t('slots.streak', { count: current.streak }) }}</span>
+                <span class="text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ t('slots.maxLoss', { amount: money(maxLoss) }) }}</span>
               </div>
-              <p v-if="!status.enabled" class="mb-4 text-sm text-gray-500">{{ t('slots.disabled') }}</p>
+              <p v-if="!status.enabled" class="mb-4 text-sm text-gray-500 dark:text-dark-400">{{ t('slots.disabled') }}</p>
               <p v-if="unresolved" class="mb-4 text-sm text-amber-600 dark:text-amber-400">{{ t('slots.uncertain') }}</p>
               <div class="flex flex-wrap gap-3">
                 <button class="btn btn-primary flex-1" :disabled="!canPlay" @click="start(1)">{{ spinning ? t('slots.playing') : unresolved ? t('slots.retryRound') : current.remaining === 0 ? t('slots.exhausted') : t('slots.play') }}</button>
                 <button v-if="selected === 'free'" class="btn btn-secondary" :disabled="!canPlay || !!unresolved" @click="start(5)">{{ t('slots.playFive') }}</button>
               </div>
-              <p v-if="batchLeft > 0" class="mt-3 text-xs text-gray-500">{{ t('slots.batch', { count: batchLeft }) }}</p>
+              <p v-if="batchLeft > 0" class="mt-3 text-xs tabular-nums text-gray-500 dark:text-dark-400">{{ t('slots.batch', { count: batchLeft }) }}</p>
             </template>
           </div>
           <div v-if="current" class="card p-5 sm:p-6">
@@ -47,7 +47,7 @@
             <div class="space-y-4 text-sm leading-relaxed text-gray-500 dark:text-dark-400">
               <p v-if="current.first_reward" class="rounded-lg bg-primary-50 p-3 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300">{{ t('slots.firstRule', { amount: money(current.first_reward) }) }}</p>
               <p>{{ t('slots.bombRule', { rate: percent(current.bomb_rate * 100), used: money(current.bomb_used) }) }}</p>
-              <div class="space-y-2"><p v-for="(bonus, i) in current.streak_bonuses" :key="i" class="flex items-center gap-2 rounded-lg border border-gray-100 px-3 py-2 text-gray-700 dark:border-dark-700 dark:text-dark-200"><span class="text-primary-500">✦</span>{{ t('slots.streakBonus', { count: [3, 5, 7][i], amount: money(bonus) }) }}</p></div>
+              <div class="space-y-2"><p v-for="(bonus, i) in current.streak_bonuses" :key="i" class="flex items-center gap-2 rounded-lg border border-gray-100 bg-gray-50/60 px-3 py-2 tabular-nums text-gray-700 dark:border-dark-700 dark:bg-dark-800/40 dark:text-dark-200"><span class="text-primary-500">✦</span>{{ t('slots.streakBonus', { count: [3, 5, 7][i], amount: money(bonus) }) }}</p></div>
               <p>{{ t('slots.streakRule') }}</p><p>{{ t('slots.doubleRule') }}</p>
               <p class="border-t border-gray-100 pt-4 text-xs dark:border-dark-700">{{ t('slots.resetRule') }}</p>
             </div>
@@ -56,27 +56,30 @@
         <div v-if="current" class="card p-5 sm:p-6">
           <h2 class="mb-4 font-semibold text-gray-900 dark:text-white">{{ t('slots.prizePool') }} · {{ t(`slots.${current.id}`) }}</h2>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div v-for="outcome in displayedOutcomes" :key="outcome.id" class="rounded-xl border border-gray-100 p-4 dark:border-dark-700">
-              <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium text-gray-700 dark:text-dark-200">{{ t(`slots.${outcome.id}`) }}</span></div>
-              <p class="mt-2 text-sm" :class="outcome.kind === 'bomb' ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : money(outcome.reward) }}</p>
+            <div v-for="outcome in displayedOutcomes" :key="outcome.id" class="flex min-w-0 items-center gap-3 rounded-xl border border-gray-100 bg-white p-3.5 transition-colors duration-200 hover:border-gray-200 hover:bg-gray-50/80 dark:border-dark-700 dark:bg-dark-800/40 dark:hover:border-dark-600 dark:hover:bg-dark-800" data-testid="slots-prize-card" :data-outcome-id="outcome.id">
+              <SlotSymbolIcon :symbol="outcomeSymbol(outcome.id)" size="sm" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium text-gray-700 dark:text-dark-200">{{ t(`slots.${outcome.id}`) }}</p>
+                <p class="mt-0.5 break-words text-sm font-semibold tabular-nums" :class="outcomeRewardClass(outcome)">{{ outcome.kind === 'bomb' ? t('slots.bombPrize') : outcome.kind === 'refund' ? t('slots.refundPrize') : money(outcome.reward) }}</p>
+              </div>
             </div>
           </div>
           <p class="mt-4 text-xs leading-relaxed text-gray-500 dark:text-dark-400">{{ t('slots.poolHint') }}</p>
         </div>
         <div class="card overflow-hidden">
-          <div class="flex items-center justify-between p-5 sm:p-6"><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('slots.history') }}</h2><button class="btn btn-secondary btn-sm" :disabled="loading || locked" @click="load">{{ t('slots.refresh') }}</button></div>
-          <p v-if="!status.records.length" class="px-6 pb-6 text-sm text-gray-500">{{ t('slots.empty') }}</p>
+          <div class="flex items-center justify-between gap-3 p-5 sm:p-6"><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('slots.history') }}</h2><button class="btn btn-secondary btn-sm" :disabled="loading || locked" @click="load">{{ t('slots.refresh') }}</button></div>
+          <p v-if="!status.records.length" class="px-5 pb-6 text-sm text-gray-500 dark:text-dark-400 sm:px-6">{{ t('slots.empty') }}</p>
           <div v-else class="overflow-x-auto"><table class="w-full whitespace-nowrap text-sm">
-            <thead class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800"><tr><th v-for="key in ['time', 'tier', 'outcome', 'fee', 'principal', 'baseReward', 'bonus', 'bombLoss', 'credited', 'net', 'status']" :key="key" class="px-4 py-3">{{ t(`slots.${key}`) }}</th></tr></thead>
-            <tbody><tr v-for="r in status.records" :key="r.id" class="border-t border-gray-100 dark:border-dark-700"><td class="px-4 py-3 text-xs text-gray-500">{{ dateTime(r.created_at) }}</td><td class="px-4 py-3">{{ t(`slots.${r.tier}`) }}</td><td class="px-4 py-3">{{ t(`slots.${r.outcome}`) }}</td><td class="px-4 py-3">{{ money(r.cost) }}</td><td class="px-4 py-3">{{ money(r.principal) }}</td><td class="px-4 py-3">{{ money(r.reward) }}</td><td class="px-4 py-3">{{ money(r.streak_bonus) }}</td><td class="px-4 py-3">{{ money(r.bomb) }}</td><td class="px-4 py-3">{{ money(r.awarded) }}</td><td class="px-4 py-3" :class="net(r) < 0 ? 'text-amber-600' : 'text-primary-600 dark:text-primary-400'">{{ signed(net(r)) }}</td><td class="px-4 py-3 text-xs text-gray-500">{{ t(`slots.statuses.${r.status}`) }}</td></tr></tbody>
+            <thead class="bg-gray-50 text-left text-xs text-gray-500 dark:bg-dark-800/60 dark:text-dark-400"><tr><th v-for="key in ['time', 'tier', 'outcome', 'fee', 'principal', 'baseReward', 'bonus', 'bombLoss', 'credited', 'net', 'status']" :key="key" class="px-4 py-3 font-medium">{{ t(`slots.${key}`) }}</th></tr></thead>
+            <tbody class="tabular-nums text-gray-700 dark:text-dark-200"><tr v-for="r in status.records" :key="r.id" class="border-t border-gray-100 transition-colors hover:bg-gray-50/60 dark:border-dark-700 dark:hover:bg-dark-800/40"><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ dateTime(r.created_at) }}</td><td class="px-4 py-3">{{ t(`slots.${r.tier}`) }}</td><td class="px-4 py-2"><span class="inline-flex items-center gap-2"><SlotSymbolIcon :symbol="outcomeSymbol(r.outcome)" size="sm" />{{ t(`slots.${r.outcome}`) }}</span></td><td class="px-4 py-3">{{ money(r.cost) }}</td><td class="px-4 py-3">{{ money(r.principal) }}</td><td class="px-4 py-3">{{ money(r.reward) }}</td><td class="px-4 py-3">{{ money(r.streak_bonus) }}</td><td class="px-4 py-3">{{ money(r.bomb) }}</td><td class="px-4 py-3">{{ money(r.awarded) }}</td><td class="px-4 py-3 font-medium" :class="net(r) < 0 ? 'text-amber-600 dark:text-amber-400' : 'text-primary-600 dark:text-primary-400'">{{ signed(net(r)) }}</td><td class="px-4 py-3 text-xs text-gray-500 dark:text-dark-400">{{ t(`slots.statuses.${r.status}`) }}</td></tr></tbody>
           </table></div>
         </div>
       </template>
     </div>
     <BaseDialog :show="!!pending" :title="t('slots.rewardTitle')" :show-close-button="!settling" :close-on-escape="!settling" @close="settle('collect')">
       <div v-if="pending" class="space-y-5">
-        <div class="rounded-xl bg-primary-50 p-6 text-center dark:bg-primary-900/20"><p class="text-sm text-primary-700 dark:text-primary-300">{{ t('slots.rewardTotal') }}</p><p class="mt-2 text-4xl font-semibold text-primary-600 dark:text-primary-400">{{ money(pending.reward + pending.streak_bonus) }}</p></div>
-        <dl class="space-y-3 text-sm"><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.baseReward') }}</dt><dd>{{ money(pending.reward) }}</dd></div><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.streakReward') }}</dt><dd>{{ money(pending.streak_bonus) }}</dd></div><div v-if="pending.principal" class="flex justify-between"><dt class="text-gray-500">{{ t('slots.principal') }}</dt><dd>{{ money(pending.principal) }}</dd></div></dl>
+        <div class="rounded-xl bg-primary-50 p-6 text-center dark:bg-primary-900/20"><p class="text-sm text-primary-700 dark:text-primary-300">{{ t('slots.rewardTotal') }}</p><p class="mt-2 text-4xl font-semibold tracking-tight tabular-nums text-primary-600 dark:text-primary-400">{{ money(pending.reward + pending.streak_bonus) }}</p></div>
+        <dl class="space-y-3 text-sm tabular-nums"><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.baseReward') }}</dt><dd>{{ money(pending.reward) }}</dd></div><div class="flex justify-between"><dt class="text-gray-500">{{ t('slots.streakReward') }}</dt><dd>{{ money(pending.streak_bonus) }}</dd></div><div v-if="pending.principal" class="flex justify-between"><dt class="text-gray-500">{{ t('slots.principal') }}</dt><dd>{{ money(pending.principal) }}</dd></div></dl>
         <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{{ t('slots.doubleRisk') }}</p>
         <p class="text-xs text-gray-500">{{ t('slots.autoCollect', { seconds }) }}</p>
         <p v-if="settleError" role="alert" class="text-sm text-red-600">{{ settleError }}</p>
@@ -94,6 +97,8 @@ import { isAxiosError } from 'axios'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import SlotMachineCabinet from '@/components/slots/SlotMachineCabinet.vue'
+import SlotSymbolIcon from '@/components/slots/SlotSymbolIcon.vue'
+import { SLOT_SYMBOL_IDS, type SlotSymbolId } from '@/components/slots/slotReels'
 import { slotsAPI, type SlotPlayerOutcome, type SlotRound, type SlotStatus, type SlotTier } from '@/api/slots'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -137,6 +142,9 @@ const signed = (v: number) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`
 const percent = (v: number) => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(v)
 const dateTime = (v: string) => new Intl.DateTimeFormat(locale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' }).format(new Date(v))
 const net = (r: SlotRound) => -r.cost + r.principal - r.bomb + r.awarded
+// Prize-pool and history rows reuse the exact reel emblems; the first-play guarantee shows the small-prize coin.
+const outcomeSymbol = (id: string): SlotSymbolId => id === 'guaranteed' ? 'small' : (SLOT_SYMBOL_IDS as readonly string[]).includes(id) ? id as SlotSymbolId : 'miss'
+const outcomeRewardClass = (o: SlotPlayerOutcome) => o.kind === 'bomb' ? 'text-amber-600 dark:text-amber-400' : o.kind === 'refund' ? 'text-indigo-600 dark:text-indigo-400' : o.kind === 'miss' ? 'text-gray-500 dark:text-dark-400' : 'text-primary-600 dark:text-primary-400'
 function remember(value: typeof unresolved.value) {
   unresolved.value = value
   try { if (value) sessionStorage.setItem(storageKey(), JSON.stringify(value)); else sessionStorage.removeItem(storageKey()) } catch { /* In-memory retries still use the same request ID if storage is unavailable. */ }

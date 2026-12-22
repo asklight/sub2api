@@ -1,35 +1,31 @@
 <template>
   <section
-    class="slot-cabinet relative overflow-hidden rounded-2xl border border-slate-700/80 bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 p-4 text-white shadow-xl sm:p-6"
-    :class="{
-      'slot-cabinet-shake': shaking && !reducedMotion,
-      'ring-1 ring-amber-400/50': tensionActive === 'gold' || activeEffect === 'jackpot' || activeEffect === 'big-win',
-      'ring-1 ring-rose-500/60': tensionActive === 'danger' || activeEffect === 'bomb'
-    }"
+    class="slot-cabinet relative overflow-hidden rounded-2xl border border-gray-200/90 bg-gradient-to-b from-gray-50 to-gray-100/80 p-3 text-gray-900 shadow-inner transition-shadow duration-300 dark:border-dark-700/80 dark:from-dark-900/90 dark:to-dark-950/90 dark:text-white sm:p-5"
+    :class="[cabinetRingClass, { 'slot-cabinet-shake': shaking && !reducedMotion }]"
     :data-phase="phase"
     :data-tension="tensionActive"
     :data-effect="activeEffect ?? 'none'"
     :data-turbo="String(turbo)"
     :data-sound="String(soundEnabled)"
   >
-    <!-- Bomb impact crimson vignette flash -->
+    <!-- Bomb impact flash -->
     <div
       v-if="bombFlash && !reducedMotion"
-      class="slot-bomb-flash pointer-events-none absolute inset-0 z-20 rounded-2xl bg-rose-600/35"
+      class="slot-bomb-flash pointer-events-none absolute inset-0 z-30 rounded-2xl bg-rose-500/20 dark:bg-rose-600/30"
       aria-hidden="true"
     />
 
-    <!-- Win celebration sparkle particles -->
+    <!-- Win celebration particles -->
     <div
       v-if="showParticles && !reducedMotion"
-      class="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+      class="pointer-events-none absolute inset-0 z-30 overflow-hidden"
       aria-hidden="true"
     >
       <span
         v-for="p in celebrationParticles"
         :key="p.id"
-        class="slot-sparkle absolute left-1/2 top-1/2 h-2 w-2 rounded-full"
-        :class="p.colorClass"
+        class="slot-sparkle absolute left-1/2 top-1/2 h-2 w-2"
+        :class="[p.colorClass, p.shapeClass]"
         :style="{
           '--tx': p.tx,
           '--ty': p.ty,
@@ -39,35 +35,33 @@
       />
     </div>
 
-    <!-- Top Cabinet Marquee & Controls Header -->
-    <div class="relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-700/70 pb-3">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <div class="flex items-center gap-1.5" aria-hidden="true">
+    <!-- Top control bar -->
+    <div
+      class="relative z-10 mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/80 pb-3 dark:border-dark-700/70 sm:mb-4"
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <div class="flex shrink-0 items-center gap-1" aria-hidden="true">
           <span
-            v-for="dotIdx in 6"
-            :key="dotIdx"
-            class="h-2 w-2 rounded-full transition-all duration-150"
-            :class="marqueeDotClass(dotIdx - 1)"
-            :style="marqueeDotStyle(dotIdx - 1)"
+            v-for="pipIdx in 3"
+            :key="pipIdx"
+            class="h-1.5 w-1.5 rounded-full transition-colors duration-300"
+            :class="indicatorPipClass(pipIdx - 1)"
+            :style="indicatorPipStyle(pipIdx - 1)"
           />
         </div>
         <span
-          class="truncate rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-wide"
+          class="truncate rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-300"
           :class="headerBadgeClass"
         >
           {{ headerBadgeText }}
         </span>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          :class="
-            turbo
-              ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
-              : 'border-slate-600 bg-slate-800/80 text-slate-300 hover:border-slate-500 hover:text-white'
-          "
+          class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium shadow-sm transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
+          :class="toggleClass(turbo)"
           :aria-pressed="turbo"
           data-testid="slots-turbo-toggle"
           @click="toggleTurbo"
@@ -80,12 +74,8 @@
 
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
-          :class="
-            soundEnabled
-              ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-              : 'border-slate-600 bg-slate-800/80 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-          "
+          class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium shadow-sm transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
+          :class="toggleClass(soundEnabled)"
           :aria-pressed="soundEnabled"
           data-testid="slots-sound-toggle"
           @click="toggleSound"
@@ -101,44 +91,47 @@
       </div>
     </div>
 
-    <!-- 3-Reel Cylindrical Drum Viewport -->
+    <!-- 3-reel cylindrical drum viewport -->
     <div
-      class="relative z-10 mx-auto max-w-lg px-3 sm:px-5"
+      class="relative z-10 mx-auto max-w-lg px-3.5 sm:px-5"
       role="img"
       :aria-label="reelViewportAriaLabel"
     >
-      <!-- Left & Right Payline Pointer Triangles -->
+      <!-- Payline markers -->
       <span
-        class="pointer-events-none absolute left-0 top-1/2 z-30 -translate-y-1/2 text-sm leading-none transition-colors duration-200 sm:text-base"
+        class="pointer-events-none absolute left-0 top-1/2 z-30 -translate-y-1/2 text-[10px] leading-none transition-colors duration-300 sm:text-xs"
         :class="paylinePointerClass"
         aria-hidden="true"
       >
         ▶
       </span>
       <span
-        class="pointer-events-none absolute right-0 top-1/2 z-30 -translate-y-1/2 text-sm leading-none transition-colors duration-200 sm:text-base"
+        class="pointer-events-none absolute right-0 top-1/2 z-30 -translate-y-1/2 text-[10px] leading-none transition-colors duration-300 sm:text-xs"
         :class="paylinePointerClass"
         aria-hidden="true"
       >
         ◀
       </span>
 
-      <div class="relative rounded-2xl border border-slate-700 bg-slate-950/85 p-2 shadow-inner sm:p-3">
-        <!-- Center Payline Highlight Frame -->
+      <!-- Recessed drum housing -->
+      <div
+        class="relative rounded-2xl border border-gray-200/90 bg-gray-200/60 p-2 shadow-inner dark:border-dark-700/80 dark:bg-dark-950/80 sm:p-2.5"
+      >
+        <!-- Center payline band -->
         <div
-          class="pointer-events-none absolute inset-x-2 top-1/2 z-20 -translate-y-1/2 rounded-lg border transition-all duration-200 sm:inset-x-3"
+          class="pointer-events-none absolute inset-x-2 top-1/2 z-20 -translate-y-1/2 rounded-lg border transition-all duration-300 sm:inset-x-2.5"
           :class="paylineFrameClass"
           style="height: var(--slot-cell-h);"
           :title="t('slots.paylineLabel')"
           aria-hidden="true"
         />
 
-        <!-- 3 Reel Columns -->
-        <div class="grid grid-cols-3 gap-2 sm:gap-3.5">
+        <!-- 3 reel columns -->
+        <div class="grid grid-cols-3 gap-1.5 sm:gap-2.5">
           <div
             v-for="(reel, reelIndex) in reels"
             :key="reelIndex"
-            class="slot-reel-window relative overflow-hidden rounded-xl border bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 transition-all duration-200"
+            class="slot-reel-window relative overflow-hidden rounded-xl border bg-white transition-all duration-300 dark:bg-dark-800"
             :class="reelWindowClass(reelIndex)"
             :data-reel-index="reelIndex"
             :data-reel-state="reel.state"
@@ -146,23 +139,36 @@
           >
             <!-- Cylindrical top & bottom drum depth masks -->
             <div
-              class="pointer-events-none absolute inset-x-0 top-0 z-10 h-9 bg-gradient-to-b from-slate-950/95 via-slate-950/55 to-transparent sm:h-11"
+              class="pointer-events-none absolute inset-x-0 top-0 z-10 h-8 bg-gradient-to-b from-white via-white/80 to-transparent dark:from-dark-900 dark:via-dark-900/80 dark:to-transparent sm:h-10"
               aria-hidden="true"
             />
             <div
-              class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-9 bg-gradient-to-t from-slate-950/95 via-slate-950/55 to-transparent sm:h-11"
+              class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-white via-white/80 to-transparent dark:from-dark-900 dark:via-dark-900/80 dark:to-transparent sm:h-10"
+              aria-hidden="true"
+            />
+            <!-- Drum edge hairlines -->
+            <div
+              class="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-gray-900/5 dark:bg-black/40"
+              aria-hidden="true"
+            />
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-px bg-gray-900/5 dark:bg-black/40"
               aria-hidden="true"
             />
 
-            <!-- Reel 3 Tension Spotlight Glow -->
+            <!-- Reel 3 tension glow (multiply keeps symbols crisp in light mode) -->
             <div
               v-if="reelIndex === 2 && tensionActive !== 'none'"
-              class="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-xl"
-              :class="tensionActive === 'danger' ? 'bg-rose-500/10' : 'bg-amber-400/10'"
+              class="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-xl mix-blend-multiply dark:mix-blend-normal"
+              :class="
+                tensionActive === 'danger'
+                  ? 'bg-rose-50/70 ring-2 ring-inset ring-rose-500/50 dark:bg-rose-500/10 dark:ring-rose-400/40'
+                  : 'bg-amber-50/70 ring-2 ring-inset ring-amber-400/60 dark:bg-amber-400/10 dark:ring-amber-400/40'
+              "
               aria-hidden="true"
             />
 
-            <!-- Spinning Infinite Loop Strip -->
+            <!-- Spinning infinite loop strip -->
             <div
               v-if="reel.state === 'spinning'"
               class="slot-spin-track will-change-transform"
@@ -181,7 +187,7 @@
               </div>
             </div>
 
-            <!-- Decelerating / Overshoot Snap-Back Strip -->
+            <!-- Decelerating / overshoot snap-back strip -->
             <div
               v-else-if="reel.state === 'settling'"
               class="slot-settle-track will-change-transform"
@@ -201,12 +207,12 @@
               </div>
             </div>
 
-            <!-- Landed / Idle 3-Row Window -->
+            <!-- Landed / idle 3-row window -->
             <div v-else class="flex flex-col">
               <div
                 v-for="(sym, rowIdx) in reel.window"
                 :key="rowIdx"
-                class="slot-cell relative flex items-center justify-center transition-transform duration-200"
+                class="slot-cell relative flex items-center justify-center transition-all duration-200"
                 :data-row="rowIdx === 0 ? 'top' : rowIdx === 1 ? 'center' : 'bottom'"
                 :data-symbol-id="sym"
                 :class="rowCellClass(reelIndex, rowIdx, sym)"
@@ -219,16 +225,17 @@
       </div>
     </div>
 
-    <!-- Bottom Live Status & Impact Callout -->
-    <div class="relative z-10 mt-4 flex min-h-8 flex-wrap items-center justify-center gap-2 text-center">
+    <!-- Bottom status callout -->
+    <div class="relative z-10 mt-3 flex min-h-8 flex-wrap items-center justify-center gap-2 text-center sm:mt-4">
       <p
-        class="inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-xs font-medium tracking-wide sm:text-sm"
+        class="inline-flex max-w-full items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-medium tabular-nums shadow-sm transition-colors duration-300 sm:text-sm"
         :class="statusBannerClass"
         role="status"
         aria-live="polite"
         data-testid="slots-status-banner"
       >
-        <span>{{ statusBannerText }}</span>
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="statusDotClass" aria-hidden="true" />
+        <span class="min-w-0 break-words">{{ statusBannerText }}</span>
       </p>
     </div>
   </section>
@@ -316,20 +323,21 @@ const showParticles = ref(false)
 
 const spinLoopStrip: SlotSymbolId[] = [...SLOT_SYMBOL_IDS, ...SLOT_SYMBOL_IDS]
 
+// Saturated mid-tone confetti that reads crisply on both white and dark surfaces.
 const celebrationParticles = [
-  { id: 1, tx: '-115px', ty: '-72px', delay: '0ms', scale: '1.1', colorClass: 'bg-amber-300' },
-  { id: 2, tx: '-88px', ty: '-95px', delay: '40ms', scale: '0.9', colorClass: 'bg-emerald-300' },
-  { id: 3, tx: '-48px', ty: '-108px', delay: '20ms', scale: '1.2', colorClass: 'bg-yellow-200' },
-  { id: 4, tx: '0px', ty: '-112px', delay: '60ms', scale: '1', colorClass: 'bg-fuchsia-300' },
-  { id: 5, tx: '52px', ty: '-105px', delay: '30ms', scale: '1.15', colorClass: 'bg-amber-400' },
-  { id: 6, tx: '92px', ty: '-88px', delay: '70ms', scale: '0.95', colorClass: 'bg-sky-300' },
-  { id: 7, tx: '122px', ty: '-58px', delay: '10ms', scale: '1.1', colorClass: 'bg-amber-200' },
-  { id: 8, tx: '-124px', ty: '28px', delay: '50ms', scale: '0.9', colorClass: 'bg-sky-300' },
-  { id: 9, tx: '-84px', ty: '68px', delay: '80ms', scale: '1.05', colorClass: 'bg-amber-300' },
-  { id: 10, tx: '-34px', ty: '84px', delay: '35ms', scale: '0.85', colorClass: 'bg-emerald-300' },
-  { id: 11, tx: '42px', ty: '82px', delay: '55ms', scale: '1', colorClass: 'bg-fuchsia-300' },
-  { id: 12, tx: '94px', ty: '64px', delay: '25ms', scale: '1.1', colorClass: 'bg-amber-300' },
-  { id: 13, tx: '126px', ty: '22px', delay: '65ms', scale: '0.95', colorClass: 'bg-yellow-200' }
+  { id: 1, tx: '-115px', ty: '-72px', delay: '0ms', scale: '1.1', colorClass: 'bg-amber-500', shapeClass: 'rounded-full' },
+  { id: 2, tx: '-88px', ty: '-95px', delay: '40ms', scale: '0.9', colorClass: 'bg-emerald-500', shapeClass: 'rounded-sm' },
+  { id: 3, tx: '-48px', ty: '-108px', delay: '20ms', scale: '1.2', colorClass: 'bg-primary-500', shapeClass: 'rounded-full' },
+  { id: 4, tx: '0px', ty: '-112px', delay: '60ms', scale: '1', colorClass: 'bg-purple-500', shapeClass: 'rounded-sm' },
+  { id: 5, tx: '52px', ty: '-105px', delay: '30ms', scale: '1.15', colorClass: 'bg-amber-500', shapeClass: 'rounded-full' },
+  { id: 6, tx: '92px', ty: '-88px', delay: '70ms', scale: '0.95', colorClass: 'bg-sky-500', shapeClass: 'rounded-sm' },
+  { id: 7, tx: '122px', ty: '-58px', delay: '10ms', scale: '1.1', colorClass: 'bg-primary-500', shapeClass: 'rounded-full' },
+  { id: 8, tx: '-124px', ty: '28px', delay: '50ms', scale: '0.9', colorClass: 'bg-sky-500', shapeClass: 'rounded-full' },
+  { id: 9, tx: '-84px', ty: '68px', delay: '80ms', scale: '1.05', colorClass: 'bg-amber-500', shapeClass: 'rounded-sm' },
+  { id: 10, tx: '-34px', ty: '84px', delay: '35ms', scale: '0.85', colorClass: 'bg-emerald-500', shapeClass: 'rounded-full' },
+  { id: 11, tx: '42px', ty: '82px', delay: '55ms', scale: '1', colorClass: 'bg-purple-500', shapeClass: 'rounded-full' },
+  { id: 12, tx: '94px', ty: '64px', delay: '25ms', scale: '1.1', colorClass: 'bg-primary-500', shapeClass: 'rounded-sm' },
+  { id: 13, tx: '126px', ty: '22px', delay: '65ms', scale: '0.95', colorClass: 'bg-amber-500', shapeClass: 'rounded-full' }
 ] as const
 
 function createDefaultReels(): [ReelModel, ReelModel, ReelModel] {
@@ -723,56 +731,95 @@ const headerBadgeText = computed(() => {
   return t('slots.machineHint')
 })
 
-const headerBadgeClass = computed(() => {
-  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') {
-    return 'border-rose-400/50 bg-rose-500/20 text-rose-200'
-  }
+/**
+ * Visual tone shared by every accent in the cabinet (indicator pips, pills, payline,
+ * pointers). Teal follows the Sub2API primary palette; semantic colors only appear
+ * at tension / reveal peaks.
+ */
+type CabinetTone = 'idle' | 'live' | 'gold' | 'danger' | 'win' | 'refund' | 'near'
+
+const tone = computed<CabinetTone>(() => {
+  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') return 'danger'
   if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
-    return 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+    return 'gold'
   }
-  if (activeEffect.value === 'win') {
-    return 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-  }
-  if (activeEffect.value === 'near-miss') {
-    return 'border-amber-300/40 bg-amber-400/15 text-amber-100'
-  }
-  return 'border-slate-600/80 bg-slate-800/80 text-slate-300'
+  if (phase.value === 'spinning' || phase.value === 'settling') return 'live'
+  if (activeEffect.value === 'win') return 'win'
+  if (activeEffect.value === 'refund') return 'refund'
+  if (activeEffect.value === 'near-miss') return 'near'
+  return 'idle'
 })
 
-const paylinePointerClass = computed(() => {
-  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') return 'text-rose-400'
-  if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
-    return 'text-amber-400'
+const PILL_CLASS: Record<CabinetTone, string> = {
+  idle: 'border-gray-200 bg-white text-gray-600 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-300',
+  live: 'border-primary-200 bg-primary-50 text-primary-700 dark:border-primary-800 dark:bg-primary-900/20 dark:text-primary-300',
+  gold: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
+  danger: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300',
+  win: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
+  refund: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300',
+  near: 'border-amber-200 bg-amber-50/80 text-amber-700 dark:border-amber-500/30 dark:bg-amber-400/10 dark:text-amber-300'
+}
+
+const DOT_CLASS: Record<CabinetTone, string> = {
+  idle: 'bg-gray-300 dark:bg-dark-500',
+  live: 'bg-primary-500 animate-pulse',
+  gold: 'bg-amber-500 animate-pulse',
+  danger: 'bg-rose-500 animate-pulse',
+  win: 'bg-emerald-500',
+  refund: 'bg-indigo-500',
+  near: 'bg-amber-400'
+}
+
+const POINTER_CLASS: Record<CabinetTone, string> = {
+  idle: 'text-primary-500/60 dark:text-primary-400/60',
+  live: 'text-primary-500 dark:text-primary-400',
+  gold: 'text-amber-500 dark:text-amber-400',
+  danger: 'text-rose-500 dark:text-rose-400',
+  win: 'text-emerald-500 dark:text-emerald-400',
+  refund: 'text-indigo-500 dark:text-indigo-400',
+  near: 'text-amber-500/80 dark:text-amber-400/80'
+}
+
+const PAYLINE_CLASS: Record<CabinetTone, string> = {
+  idle: 'border-primary-500/40 bg-primary-500/[0.04] dark:border-primary-400/30 dark:bg-primary-400/[0.04]',
+  live: 'border-primary-500/60 bg-primary-500/[0.06] dark:border-primary-400/50 dark:bg-primary-400/[0.06]',
+  gold: 'border-amber-500/80 bg-amber-400/10 shadow-[0_0_18px_rgba(245,158,11,0.28)] dark:border-amber-400/80 dark:shadow-[0_0_20px_rgba(251,191,36,0.3)]',
+  danger: 'border-rose-500/80 bg-rose-500/10 shadow-[0_0_18px_rgba(244,63,94,0.26)] dark:border-rose-400/80 dark:shadow-[0_0_20px_rgba(244,63,94,0.32)]',
+  win: 'border-emerald-500/80 bg-emerald-500/10 shadow-[0_0_16px_rgba(16,185,129,0.24)] dark:border-emerald-400/80',
+  refund: 'border-indigo-500/70 bg-indigo-500/10 shadow-[0_0_14px_rgba(99,102,241,0.22)] dark:border-indigo-400/70',
+  near: 'border-amber-500/50 bg-amber-400/[0.06] dark:border-amber-400/40'
+}
+
+const headerBadgeClass = computed(() => PILL_CLASS[tone.value])
+const statusBannerClass = computed(() => PILL_CLASS[tone.value])
+const statusDotClass = computed(() => DOT_CLASS[tone.value])
+const paylinePointerClass = computed(() => POINTER_CLASS[tone.value])
+const paylineFrameClass = computed(() => PAYLINE_CLASS[tone.value])
+
+const cabinetRingClass = computed(() => {
+  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') {
+    return 'ring-2 ring-rose-400/40 dark:ring-rose-500/40'
   }
-  if (activeEffect.value === 'win') return 'text-emerald-400'
-  if (activeEffect.value === 'refund') return 'text-indigo-400'
-  return 'text-amber-300/80'
+  if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
+    return 'ring-2 ring-amber-400/40 dark:ring-amber-400/30'
+  }
+  return ''
 })
 
-const paylineFrameClass = computed(() => {
-  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') {
-    return 'border-rose-400/85 bg-rose-500/10 shadow-[0_0_20px_rgba(244,63,94,0.35)]'
-  }
-  if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
-    return 'border-amber-400/90 bg-amber-400/10 shadow-[0_0_22px_rgba(251,191,36,0.38)]'
-  }
-  if (activeEffect.value === 'win') {
-    return 'border-emerald-400/85 bg-emerald-400/10 shadow-[0_0_18px_rgba(52,211,153,0.32)]'
-  }
-  if (activeEffect.value === 'refund') {
-    return 'border-indigo-400/80 bg-indigo-400/10 shadow-[0_0_16px_rgba(129,140,248,0.3)]'
-  }
-  return 'border-amber-300/35 bg-white/[0.03]'
-})
+function toggleClass(on: boolean): string {
+  return on
+    ? 'border-primary-300 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+    : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:border-dark-700 dark:bg-dark-800 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-white'
+}
 
 function reelWindowClass(reelIndex: number): string {
   if (reelIndex === 2 && tensionActive.value === 'gold') {
-    return 'border-amber-400 ring-2 ring-amber-400/75 shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+    return 'border-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.3)] ring-2 ring-amber-400/70 dark:border-amber-400/80'
   }
   if (reelIndex === 2 && tensionActive.value === 'danger') {
-    return 'border-rose-500 ring-2 ring-rose-500/80 shadow-[0_0_24px_rgba(244,63,94,0.5)]'
+    return 'border-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.3)] ring-2 ring-rose-500/70 dark:border-rose-400/80'
   }
-  return 'border-slate-700/80'
+  return 'border-gray-200/80 shadow-sm dark:border-dark-700'
 }
 
 function rowCellClass(reelIndex: number, rowIdx: number, sym: SlotSymbolId): string {
@@ -785,9 +832,9 @@ function rowCellClass(reelIndex: number, rowIdx: number, sym: SlotSymbolId): str
       ((rowIdx === 0 && activePlan.value.reel3Neighbors?.top === sym) ||
         (rowIdx === 2 && activePlan.value.reel3Neighbors?.bottom === sym))
     ) {
-      return 'opacity-95 ring-1 ring-inset ring-amber-300/70 bg-amber-400/10 rounded-lg'
+      return 'rounded-lg bg-amber-50/90 ring-1 ring-inset ring-amber-400/80 dark:bg-amber-400/[0.15] dark:ring-amber-400/60'
     }
-    return 'opacity-45 scale-90'
+    return 'opacity-50 scale-90'
   }
 
   if (
@@ -797,32 +844,34 @@ function rowCellClass(reelIndex: number, rowIdx: number, sym: SlotSymbolId): str
     return reducedMotion.value ? 'scale-105' : 'slot-win-pop'
   }
   if (phase.value === 'revealed' && activeEffect.value === 'refund') {
-    return 'scale-105 drop-shadow-[0_0_12px_rgba(129,140,248,0.5)]'
+    return 'scale-105 drop-shadow-[0_0_10px_rgba(99,102,241,0.35)]'
   }
   return ''
 }
 
-function marqueeDotClass(index: number): string {
-  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') {
-    return 'bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.9)] animate-pulse'
+function indicatorPipClass(index: number): string {
+  switch (tone.value) {
+    case 'danger':
+      return 'bg-rose-500 animate-pulse'
+    case 'gold':
+      return 'bg-amber-500 animate-pulse'
+    case 'live':
+      return 'bg-primary-500 slot-pip-chase'
+    case 'win':
+      return 'bg-emerald-500'
+    case 'refund':
+      return 'bg-indigo-500'
+    case 'near':
+      return index === 2 ? 'bg-amber-400' : 'bg-gray-300 dark:bg-dark-600'
+    case 'idle':
+    default:
+      return index === 0 ? 'bg-primary-500' : 'bg-gray-300 dark:bg-dark-600'
   }
-  if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
-    return 'bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.9)] animate-pulse'
-  }
-  if (activeEffect.value === 'win') {
-    return 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-  }
-  if (phase.value === 'spinning' || phase.value === 'settling') {
-    return index % 2 === 0
-      ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.8)] slot-dot-chase'
-      : 'bg-sky-300 shadow-[0_0_6px_rgba(125,211,252,0.8)] slot-dot-chase'
-  }
-  return 'bg-amber-400/60'
 }
 
-function marqueeDotStyle(index: number): Record<string, string> | undefined {
-  if (phase.value === 'spinning' || phase.value === 'settling') {
-    return { animationDelay: `${index * 90}ms` }
+function indicatorPipStyle(index: number): Record<string, string> | undefined {
+  if (tone.value === 'live') {
+    return { animationDelay: `${index * 140}ms` }
   }
   return undefined
 }
@@ -846,25 +895,6 @@ const statusBannerText = computed(() => {
   }
 
   return t('slots.ready')
-})
-
-const statusBannerClass = computed(() => {
-  if (tensionActive.value === 'danger' || activeEffect.value === 'bomb') {
-    return 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
-  }
-  if (tensionActive.value === 'gold' || activeEffect.value === 'jackpot' || activeEffect.value === 'big-win') {
-    return 'bg-amber-500/20 text-amber-100 border border-amber-400/45'
-  }
-  if (activeEffect.value === 'win') {
-    return 'bg-emerald-500/20 text-emerald-100 border border-emerald-400/45'
-  }
-  if (activeEffect.value === 'refund') {
-    return 'bg-indigo-500/20 text-indigo-100 border border-indigo-400/45'
-  }
-  if (activeEffect.value === 'near-miss') {
-    return 'bg-amber-400/15 text-amber-100 border border-amber-300/35'
-  }
-  return 'bg-slate-800/85 text-slate-200 border border-slate-700/80'
 })
 
 const reelViewportAriaLabel = computed(() => {
@@ -926,8 +956,8 @@ const reelViewportAriaLabel = computed(() => {
   animation: slot-sparkle-burst 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) forwards;
 }
 
-.slot-dot-chase {
-  animation: slot-dot-chase 540ms ease-in-out infinite alternate;
+.slot-pip-chase {
+  animation: slot-pip-chase 560ms ease-in-out infinite alternate;
 }
 
 @keyframes slot-infinite-scroll {
@@ -1015,14 +1045,14 @@ const reelViewportAriaLabel = computed(() => {
   }
 }
 
-@keyframes slot-dot-chase {
+@keyframes slot-pip-chase {
   from {
-    opacity: 0.35;
-    transform: scale(0.85);
+    opacity: 0.3;
+    transform: scale(0.8);
   }
   to {
     opacity: 1;
-    transform: scale(1.2);
+    transform: scale(1.15);
   }
 }
 
@@ -1033,7 +1063,7 @@ const reelViewportAriaLabel = computed(() => {
   .slot-cabinet-shake,
   .slot-bomb-flash,
   .slot-sparkle,
-  .slot-dot-chase {
+  .slot-pip-chase {
     animation: none !important;
   }
   .slot-motion-blur,

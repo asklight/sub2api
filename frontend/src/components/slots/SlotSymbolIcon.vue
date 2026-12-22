@@ -1,105 +1,190 @@
 <template>
-  <div class="relative flex h-full w-full items-center justify-center select-none" :data-symbol="symbol">
-    <!-- Jackpot: Golden Crown & 777 Emblem -->
-    <svg v-if="symbol === 'jackpot'" viewBox="0 0 64 64" class="h-11 w-11 sm:h-14 sm:w-14 drop-shadow-[0_0_10px_rgba(251,191,36,0.55)]" aria-hidden="true">
+  <div :class="rootClass" :data-symbol="symbol">
+    <!--
+      Duotone emblem set: every symbol sits on a softly tinted squircle tile
+      (translucent fill + hairline stroke) so it reads on both white and dark
+      surfaces, with a rich jewel-tone gradient glyph and a deep outline for
+      crisp edges in light mode.
+    -->
+
+    <!-- Jackpot: gold crown over 777 -->
+    <svg v-if="symbol === 'jackpot'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="`slot-gold-grad-${uid}`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#fef08a" />
-          <stop offset="48%" stop-color="#f59e0b" />
+        <linearGradient :id="gid('gold')" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fcd34d" />
+          <stop offset="55%" stop-color="#f59e0b" />
           <stop offset="100%" stop-color="#d97706" />
         </linearGradient>
       </defs>
-      <circle cx="32" cy="34" r="24" fill="rgba(245,158,11,0.16)" :stroke="`url(#slot-gold-grad-${uid})`" stroke-width="2" />
-      <path d="M18 22l6 6 8-10 8 10 6-6-3 12H21l-3-12z" :fill="`url(#slot-gold-grad-${uid})`" />
-      <path d="M17 39h10l-5 13h-4.5l4.6-10H17v-3zm11 0h10l-5 13h-4.5l4.6-10H28v-3zm11 0h10l-5 13h-4.5l4.6-10H39v-3z" fill="#fef9c3" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-opacity="0.3" stroke-width="1.5" />
+      <path d="M15 31L19.5 17l7 7.5L32 13l5.5 11.5 7-7.5L49 31z" :fill="gref('gold')" stroke="#92400e" stroke-width="1.6" stroke-linejoin="round" />
+      <rect x="15" y="31" width="34" height="3.5" rx="1.2" fill="#b45309" />
+      <circle cx="19.5" cy="17" r="2.2" fill="#fef3c7" stroke="#92400e" stroke-width="1.2" />
+      <circle cx="32" cy="13" r="2.4" fill="#fef3c7" stroke="#92400e" stroke-width="1.2" />
+      <circle cx="44.5" cy="17" r="2.2" fill="#fef3c7" stroke="#92400e" stroke-width="1.2" />
+      <path
+        d="M16 38.5h10l-5 13h-4.5l4.6-10H16v-3zm11 0h10l-5 13h-4.5l4.6-10H27v-3zm11 0h10l-5 13h-4.5l4.6-10H38v-3z"
+        :fill="gref('gold')"
+        stroke="#92400e"
+        stroke-width="1.1"
+        stroke-linejoin="round"
+      />
     </svg>
 
-    <!-- Large: Faceted Diamond Emblem -->
-    <svg v-else-if="symbol === 'large'" viewBox="0 0 64 64" class="h-11 w-11 sm:h-14 sm:w-14 drop-shadow-[0_0_10px_rgba(217,70,239,0.5)]" aria-hidden="true">
+    <!-- Large: faceted amethyst diamond -->
+    <svg v-else-if="symbol === 'large'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="`slot-diamond-grad-${uid}`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#f5d0fe" />
-          <stop offset="50%" stop-color="#d946ef" />
-          <stop offset="100%" stop-color="#7e22ce" />
+        <linearGradient :id="gid('violet')" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#c4b5fd" />
+          <stop offset="50%" stop-color="#8b5cf6" />
+          <stop offset="100%" stop-color="#6d28d9" />
         </linearGradient>
       </defs>
-      <polygon points="20,14 44,14 54,27 32,52 10,27" :fill="`url(#slot-diamond-grad-${uid})`" stroke="#fae8ff" stroke-width="1.8" stroke-linejoin="round" />
-      <polyline points="10,27 54,27" fill="none" stroke="#fae8ff" stroke-width="1.4" opacity="0.8" />
-      <polyline points="20,14 25,27 32,52 39,27 44,14" fill="none" stroke="#fae8ff" stroke-width="1.3" opacity="0.75" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#8b5cf6" fill-opacity="0.12" stroke="#8b5cf6" stroke-opacity="0.3" stroke-width="1.5" />
+      <polygon points="20,15 44,15 54,27 32,52 10,27" :fill="gref('violet')" />
+      <polygon points="20,15 44,15 54,27 10,27" fill="#ffffff" fill-opacity="0.22" />
+      <path
+        d="M10 27h44M20 15l5.5 12L32 52l6.5-25L44 15M25.5 27L32 15l6.5 12"
+        fill="none"
+        stroke="#ffffff"
+        stroke-opacity="0.6"
+        stroke-width="1.2"
+        stroke-linejoin="round"
+      />
+      <polygon points="20,15 44,15 54,27 32,52 10,27" fill="none" stroke="#5b21b6" stroke-width="1.6" stroke-linejoin="round" />
+      <path d="M50 7.5l1.1 2.6 2.6 1.1-2.6 1.1-1.1 2.6-1.1-2.6-2.6-1.1 2.6-1.1z" fill="#8b5cf6" />
     </svg>
 
-    <!-- Medium: Emerald Star Emblem -->
-    <svg v-else-if="symbol === 'medium'" viewBox="0 0 64 64" class="h-11 w-11 sm:h-14 sm:w-14 drop-shadow-[0_0_9px_rgba(52,211,153,0.45)]" aria-hidden="true">
+    <!-- Medium: faceted emerald star -->
+    <svg v-else-if="symbol === 'medium'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="`slot-emerald-grad-${uid}`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#a7f3d0" />
+        <linearGradient :id="gid('emerald')" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#6ee7b7" />
           <stop offset="55%" stop-color="#10b981" />
           <stop offset="100%" stop-color="#047857" />
         </linearGradient>
       </defs>
-      <circle cx="32" cy="32" r="22" fill="rgba(16,185,129,0.14)" stroke="#34d399" stroke-width="1.6" />
-      <polygon points="32,12 37.8,24 51,25.8 41.4,35.1 43.7,48.2 32,42 20.3,48.2 22.6,35.1 13,25.8 26.2,24" :fill="`url(#slot-emerald-grad-${uid})`" stroke="#d1fae5" stroke-width="1.4" stroke-linejoin="round" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.3" stroke-width="1.5" />
+      <polygon
+        points="32,13 37.8,25 51,26.8 41.4,36.1 43.7,49.2 32,43 20.3,49.2 22.6,36.1 13,26.8 26.2,25"
+        :fill="gref('emerald')"
+      />
+      <path
+        d="M32 33.5V13M32 33.5L51 26.8M32 33.5l11.7 15.7M32 33.5L20.3 49.2M32 33.5L13 26.8"
+        fill="none"
+        stroke="#ffffff"
+        stroke-opacity="0.45"
+        stroke-width="1.1"
+        stroke-linecap="round"
+      />
+      <polygon
+        points="32,13 37.8,25 51,26.8 41.4,36.1 43.7,49.2 32,43 20.3,49.2 22.6,36.1 13,26.8 26.2,25"
+        fill="none"
+        stroke="#065f46"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+      />
     </svg>
 
-    <!-- Small: Sky Clover / Coin Emblem -->
-    <svg v-else-if="symbol === 'small'" viewBox="0 0 64 64" class="h-10 w-10 sm:h-12 sm:w-12 drop-shadow-[0_0_8px_rgba(56,189,248,0.4)]" aria-hidden="true">
+    <!-- Small: teal clover coin (Sub2API primary) -->
+    <svg v-else-if="symbol === 'small'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="`slot-sky-grad-${uid}`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#bae6fd" />
-          <stop offset="55%" stop-color="#38bdf8" />
-          <stop offset="100%" stop-color="#0284c7" />
+        <linearGradient :id="gid('teal')" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#5eead4" />
+          <stop offset="55%" stop-color="#14b8a6" />
+          <stop offset="100%" stop-color="#0f766e" />
         </linearGradient>
       </defs>
-      <circle cx="32" cy="32" r="21" :fill="`url(#slot-sky-grad-${uid})`" stroke="#e0f2fe" stroke-width="2" />
-      <circle cx="32" cy="32" r="15" fill="none" stroke="#0c4a6e" stroke-width="1.6" opacity="0.45" />
-      <path d="M32 21c2.5 0 4.5 2 4.5 4.4 0 1.4-.6 2.6-1.6 3.4 1.3-.3 2.7-.2 3.9.4 2.1 1.1 2.9 3.8 1.8 5.9-1.1 2.1-3.7 2.9-5.8 1.8-.8-.4-1.5-1-2-1.8v6.4h-1.6v-6.4c-.5.8-1.2 1.4-2 1.8-2.1 1.1-4.7.3-5.8-1.8-1.1-2.1-.3-4.8 1.8-5.9 1.2-.6 2.6-.7 3.9-.4-1-.8-1.6-2-1.6-3.4 0-2.4 2-4.4 4.5-4.4z" fill="#f0f9ff" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#14b8a6" fill-opacity="0.12" stroke="#14b8a6" stroke-opacity="0.3" stroke-width="1.5" />
+      <circle cx="32" cy="32" r="20" :fill="gref('teal')" stroke="#115e59" stroke-width="1.6" />
+      <circle cx="32" cy="32" r="15.5" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.2" />
+      <path d="M33 33.5c1.4 3.8 3.4 6.6 6.6 8.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+      <circle cx="32" cy="26.4" r="4.4" fill="#ffffff" />
+      <circle cx="37.6" cy="32" r="4.4" fill="#ffffff" />
+      <circle cx="32" cy="37.6" r="4.4" fill="#ffffff" />
+      <circle cx="26.4" cy="32" r="4.4" fill="#ffffff" />
+      <circle cx="32" cy="32" r="2.2" fill="#99f6e4" />
     </svg>
 
-    <!-- Refund: Indigo Return Shield Emblem -->
-    <svg v-else-if="symbol === 'refund'" viewBox="0 0 64 64" class="h-10 w-10 sm:h-12 sm:w-12 drop-shadow-[0_0_8px_rgba(129,140,248,0.4)]" aria-hidden="true">
+    <!-- Refund: indigo return shield -->
+    <svg v-else-if="symbol === 'refund'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <linearGradient :id="`slot-indigo-grad-${uid}`" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#c7d2fe" />
+        <linearGradient :id="gid('indigo')" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#a5b4fc" />
           <stop offset="55%" stop-color="#6366f1" />
-          <stop offset="100%" stop-color="#3730a3" />
+          <stop offset="100%" stop-color="#4338ca" />
         </linearGradient>
       </defs>
-      <path d="M32 10l18 7v14c0 11.4-7.6 20.6-18 24-10.4-3.4-18-12.6-18-24V17l18-7z" :fill="`url(#slot-indigo-grad-${uid})`" stroke="#e0e7ff" stroke-width="1.8" stroke-linejoin="round" />
-      <path d="M26 28l-6 5 6 5v-3.5h8.5a5.5 5.5 0 0 1 0 11H30v3.5h4.5a9 9 0 0 0 0-18H26V28z" fill="#eef2ff" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#6366f1" fill-opacity="0.12" stroke="#6366f1" stroke-opacity="0.3" stroke-width="1.5" />
+      <path d="M32 9l19 7.2v14.3c0 11.6-7.9 21-19 24.5-11.1-3.5-19-12.9-19-24.5V16.2L32 9z" :fill="gref('indigo')" />
+      <path d="M32 9v46c-11.1-3.5-19-12.9-19-24.5V16.2z" fill="#ffffff" fill-opacity="0.14" />
+      <path
+        d="M32 9l19 7.2v14.3c0 11.6-7.9 21-19 24.5-11.1-3.5-19-12.9-19-24.5V16.2L32 9z"
+        fill="none"
+        stroke="#3730a3"
+        stroke-width="1.6"
+        stroke-linejoin="round"
+      />
+      <g transform="translate(20 19)" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </g>
     </svg>
 
-    <!-- Bomb: Crimson Hazard Bomb Emblem -->
-    <svg v-else-if="symbol === 'bomb'" viewBox="0 0 64 64" class="h-11 w-11 sm:h-14 sm:w-14 drop-shadow-[0_0_10px_rgba(244,63,94,0.5)]" aria-hidden="true">
+    <!-- Bomb: charcoal body, crimson rim, orange spark -->
+    <svg v-else-if="symbol === 'bomb'" viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
       <defs>
-        <radialGradient :id="`slot-bomb-grad-${uid}`" cx="38%" cy="35%" r="65%">
-          <stop offset="0%" stop-color="#fda4af" />
-          <stop offset="45%" stop-color="#e11d48" />
-          <stop offset="100%" stop-color="#881337" />
+        <radialGradient :id="gid('bomb')" cx="36%" cy="32%" r="70%">
+          <stop offset="0%" stop-color="#64748b" />
+          <stop offset="50%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#0f172a" />
         </radialGradient>
       </defs>
-      <circle cx="30" cy="36" r="17" :fill="`url(#slot-bomb-grad-${uid})`" stroke="#ffe4e6" stroke-width="1.6" />
-      <rect x="26" y="15" width="8" height="5" rx="1.5" fill="#9f1239" stroke="#fecdd3" stroke-width="1.2" />
-      <path d="M33 15c2-4 6-6 10-5" fill="none" stroke="#fed7aa" stroke-width="2.2" stroke-linecap="round" />
-      <polygon points="46,7 48,11 52,11 49,14 50,18 46,15.5 42,18 43,14 40,11 44,11" fill="#fbbf24" />
-      <path d="M24 30l12 12M36 30L24 42" stroke="#fff1f2" stroke-width="2.8" stroke-linecap="round" />
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#f43f5e" fill-opacity="0.1" stroke="#f43f5e" stroke-opacity="0.3" stroke-width="1.5" />
+      <path d="M33 17.5c1.5-4.2 5.2-6.6 9.6-6" fill="none" stroke="#78716c" stroke-width="2.2" stroke-linecap="round" />
+      <rect x="25" y="17" width="10" height="6" rx="1.6" fill="#e11d48" stroke="#9f1239" stroke-width="1.1" />
+      <circle cx="30" cy="37" r="16" :fill="gref('bomb')" stroke="#e11d48" stroke-width="2.2" />
+      <ellipse cx="24.5" cy="30.5" rx="4.6" ry="2.8" fill="#ffffff" fill-opacity="0.35" transform="rotate(-35 24.5 30.5)" />
+      <rect x="28.6" y="31" width="2.8" height="8" rx="1.4" fill="#fb7185" />
+      <circle cx="30" cy="43" r="1.6" fill="#fb7185" />
+      <polygon points="45,4.5 46.8,8.2 50.8,8.6 47.8,11.3 48.7,15.2 45,13.2 41.3,15.2 42.2,11.3 39.2,8.6 43.2,8.2" fill="#f97316" />
+      <circle cx="45" cy="10.2" r="1.8" fill="#fde047" />
     </svg>
 
-    <!-- Miss: Neutral Slate Spade / Blank Chip Emblem -->
-    <svg v-else viewBox="0 0 64 64" class="h-10 w-10 sm:h-12 sm:w-12 opacity-85" aria-hidden="true">
-      <circle cx="32" cy="32" r="20" fill="rgba(51,65,85,0.55)" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5 3" />
-      <path d="M32 19c-4.5 5-10 9.4-10 14.3 0 3.4 2.7 6 6.1 6 1.6 0 3-.6 3.9-1.6-.2 2.4-1.2 4.6-3.1 6.3h6.2c-1.9-1.7-2.9-3.9-3.1-6.3.9 1 2.3 1.6 3.9 1.6 3.4 0 6.1-2.6 6.1-6C42 28.4 36.5 24 32 19z" fill="#94a3b8" />
+    <!-- Miss: understated slate chip with dash -->
+    <svg v-else viewBox="0 0 64 64" :class="svgClass" aria-hidden="true">
+      <circle cx="32" cy="32" r="17" fill="#94a3b8" fill-opacity="0.12" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="4.5 3.5" />
+      <rect x="24" y="30.2" width="16" height="3.6" rx="1.8" fill="#94a3b8" />
     </svg>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { SlotSymbolId } from './slotReels'
 
-defineProps<{
-  symbol: SlotSymbolId
-}>()
+const props = withDefaults(
+  defineProps<{
+    symbol: SlotSymbolId
+    size?: 'sm' | 'md'
+  }>(),
+  {
+    size: 'md'
+  }
+)
 
 const uid = ++nextIconUid
+
+const rootClass = computed(() =>
+  props.size === 'sm'
+    ? 'relative inline-flex shrink-0 items-center justify-center select-none'
+    : 'relative flex h-full w-full items-center justify-center select-none'
+)
+
+const svgClass = computed(() => (props.size === 'sm' ? 'h-6 w-6' : 'h-10 w-10 drop-shadow-sm sm:h-12 sm:w-12'))
+
+const gid = (name: string) => `slot-${name}-grad-${uid}`
+const gref = (name: string) => `url(#${gid(name)})`
 </script>
 
 <script lang="ts">
